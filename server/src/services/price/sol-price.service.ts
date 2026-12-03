@@ -18,9 +18,13 @@ let priceCache: PriceCache | null = null
 // Mint address of native SOL on Solana
 const SOL_MINT = 'So11111111111111111111111111111111111111112'
 
+// give up on a slow source so the next one is tried quickly
+const FETCH_TIMEOUT_MS = 5_000
+
 async function fetchCoinGeckoPrice(): Promise<number> {
   const res = await fetch(
     'https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd',
+    { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
   )
   if (!res.ok) throw new Error(`CoinGecko HTTP ${res.status}`)
   const data = (await res.json()) as { solana?: { usd?: number } }
@@ -33,6 +37,7 @@ async function fetchCoinGeckoPrice(): Promise<number> {
 async function fetchBinancePrice(): Promise<number> {
   const res = await fetch(
     'https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT',
+    { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
   )
   if (!res.ok) throw new Error(`Binance HTTP ${res.status}`)
   const data = (await res.json()) as { price?: string }
@@ -43,7 +48,9 @@ async function fetchBinancePrice(): Promise<number> {
 }
 
 async function fetchJupiterPrice(): Promise<number> {
-  const res = await fetch(`https://lite-api.jup.ag/price/v3?ids=${SOL_MINT}`)
+  const res = await fetch(`https://lite-api.jup.ag/price/v3?ids=${SOL_MINT}`, {
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  })
   if (!res.ok) throw new Error(`Jupiter HTTP ${res.status}`)
   const data = (await res.json()) as {
     [SOL_MINT]?: { usdPrice?: number }
