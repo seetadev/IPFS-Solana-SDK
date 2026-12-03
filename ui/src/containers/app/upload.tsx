@@ -7,7 +7,12 @@ import { PreviewPane } from '@/components/file-preview'
 import { PUBLIC_IPFS_GATEWAYS, publicGatewayUrl } from '@/lib/ipfs-gateways'
 import { waitForTxReceipt } from '@/lib/wait-tx'
 import { formatFileSize } from '@/lib/utils'
-import { PPT_CHAIN_ID, PPT_TOKEN_ADDRESS, PPT_TREASURY } from '@/config/ppt'
+import {
+  PPT_CHAIN_ID,
+  PPT_FEE_LABEL,
+  PPT_TOKEN_ADDRESS,
+  PPT_TREASURY,
+} from '@/config/ppt'
 import { Box, Button, HStack, Input, Text, VStack } from '@chakra-ui/react'
 import {
   ArrowSquareOutIcon,
@@ -39,6 +44,7 @@ interface UploadResult {
   totalSize: number
   encrypted: boolean
   uploadedAt: string
+  duplicate?: boolean
   payment?: {
     token: string
     chain: string
@@ -56,8 +62,8 @@ const SECTION_LABEL_STYLE = {
 }
 
 /**
- * MeshKit end-to-end upload UI with PPT token gate.
- * Pay 1 PPT on Arbitrum Sepolia → pin via meshkit → retrieve costs another 1 PPT.
+ * MeshKit end-to-end upload UI with USDC token gate.
+ * Pay 0.01 USDC on Arbitrum One → pin via meshkit → retrieve costs another 0.01 USDC.
  */
 export const Upload = () => {
   const { activeNode } = useNodeContext()
@@ -76,6 +82,10 @@ export const Upload = () => {
   const [pendingPayHash, setPendingPayHash] = useState<
     `0x${string}` | undefined
   >()
+  // A submitted payment that never produced an upload (client wait timed out
+  // or the API call failed). The tx is NOT consumed server-side until pin
+  // succeeds, so it can be retried without paying again.
+  const [paidTxHash, setPaidTxHash] = useState<`0x${string}` | null>(null)
   const [gatewayByCid, setGatewayByCid] = useState<Record<string, string>>({})
 
   const { isLoading: isConfirmingPay } = useWaitForTransactionReceipt({
@@ -84,90 +94,157 @@ export const Upload = () => {
 
   const truncate = (addr: string) => `${addr.slice(0, 6)}…${addr.slice(-4)}`
 
+  /** POST already-selected files with an existing (unconsumed) payment. */
+  const submitUpload = async (txHash: `0x${string}`) => {
+    if (!ppt.address) throw new Error('Wallet address missing — reconnect')
+    const form = new FormData()
+    selectedFiles.forEach((f) => form.append('file', f, f.name))
+    form.append('userAddress', ppt.address.toLowerCase())
+    form.append('transactionHash', txHash)
+    if (encryptPassword.trim()) {
+      form.append('encryptPassword', encryptPassword.trim())
+    }
+
+    let res: Response
+    try {
+      res = await fetch(`${apiBase}/upload/meshkit`, {
+        method: 'POST',
+        headers: {
+          'X-Kubo-Node-URL': activeNode.apiUrl,
+          'X-IPFS-Gateway-URL': activeNode.gatewayUrl,
+        },
+        body: form,
+        // Bound the whole verify + pin round-trip so a stalled server
+        // can't leave the toast on 'Uploading via MeshKit…' forever.
+        signal: AbortSignal.timeout(300_000),
+      })
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'TimeoutError') {
+        throw new Error(
+          'Upload timed out after 5 minutes — your payment was NOT consumed. Use retry with the same payment below.',
+        )
+      }
+      const detail = err instanceof Error ? err.message : 'network error'
+      throw new Error(`Cannot reach the storage API at ${apiBase} (${detail})`)
+    }
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ message: 'Upload failed' }))
+      throw new Error(
+        (err as { message?: string; error?: string }).error ||
+          (err as { message?: string }).message ||
+          'Upload failed',
+      )
+    }
+
+    return (await res.json()) as UploadResult
+  }
+
   const handleUpload = async () => {
     if (!selectedFiles.length) return
     if (!ppt.isConnected || !ppt.address) {
       ppt.connectWallet()
-      toast.message('Connect MetaMask on Arbitrum Sepolia')
+      toast.message('Connect MetaMask on Arbitrum One')
       return
     }
     if (!ppt.isOnPptChain) {
       try {
         await ppt.ensureChain()
       } catch {
-        toast.error('Switch MetaMask to Arbitrum Sepolia')
+        toast.error('Switch MetaMask to Arbitrum One')
         return
       }
     }
 
     setUploading(true)
-    const toastId = toast.loading('Paying 1 PPT…')
+    setPaidTxHash(null)
+    const toastId = toast.loading(`Paying ${PPT_FEE_LABEL}…`)
+    let submittedHash: `0x${string}` | null = null
 
     try {
       const txHash = await ppt.payOnePpt()
-      console.info('[upload] PPT payment submitted', txHash)
+      submittedHash = txHash
+      console.info('[upload] USDC payment submitted', txHash)
       setPendingPayHash(txHash)
-      toast.loading('Waiting for PPT confirmation…', { id: toastId })
-      await waitForTxReceipt(txHash)
+      setPaidTxHash(txHash)
+      toast.loading('Waiting for USDC confirmation…', { id: toastId })
+      try {
+        // Best-effort client wait only — the server polls authoritatively
+        // for 90s across multiple RPCs. If this throws, we still submit:
+        // abandoning here is what used to burn a payment with no upload.
+        await waitForTxReceipt(txHash, 30_000)
+      } catch (waitErr) {
+        console.warn(
+          '[upload] short client wait missed the receipt, submitting anyway',
+          waitErr instanceof Error ? waitErr.message : waitErr,
+        )
+      }
 
       toast.loading('Uploading via MeshKit…', { id: toastId })
 
-      const form = new FormData()
-      selectedFiles.forEach((f) => form.append('file', f, f.name))
-      form.append('userAddress', ppt.address.toLowerCase())
-      form.append('transactionHash', txHash)
-      if (encryptPassword.trim()) {
-        form.append('encryptPassword', encryptPassword.trim())
-      }
-
-      let res: Response
-      try {
-        res = await fetch(`${apiBase}/upload/meshkit`, {
-          method: 'POST',
-          headers: {
-            'X-Kubo-Node-URL': activeNode.apiUrl,
-            'X-IPFS-Gateway-URL': activeNode.gatewayUrl,
-          },
-          body: form,
-          // Bound the whole verify + pin round-trip so a stalled server
-          // can't leave the toast on 'Uploading via MeshKit…' forever.
-          signal: AbortSignal.timeout(300_000),
-        })
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'TimeoutError') {
-          throw new Error(
-            'Upload timed out after 5 minutes — check history before retrying to avoid paying twice',
-          )
-        }
-        const detail = err instanceof Error ? err.message : 'network error'
-        throw new Error(
-          `Cannot reach the storage API at ${apiBase} (${detail})`,
-        )
-      }
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ message: 'Upload failed' }))
-        throw new Error(
-          (err as { message?: string; error?: string }).error ||
-            (err as { message?: string }).message ||
-            'Upload failed',
-        )
-      }
-
-      const data = (await res.json()) as UploadResult
+      const data = await submitUpload(txHash)
       setResult(data)
       setSelectedFiles([])
       setPendingPayHash(undefined)
-      toast.success(
-        data.encrypted
-          ? 'Paid 1 PPT · encrypted & pinned'
-          : 'Paid 1 PPT · pinned via MeshKit',
-        { id: toastId },
-      )
+      setPaidTxHash(null)
+      if (data.duplicate) {
+        toast.message('Already in your history — showing the existing file', {
+          id: toastId,
+        })
+      } else {
+        toast.success(
+          data.encrypted
+            ? `Paid ${PPT_FEE_LABEL} · encrypted & pinned`
+            : `Paid ${PPT_FEE_LABEL} · pinned via MeshKit`,
+          { id: toastId },
+        )
+      }
     } catch (err) {
       setPendingPayHash(undefined)
-      toast.error(err instanceof Error ? err.message : 'Upload failed', {
+      const message = err instanceof Error ? err.message : 'Upload failed'
+      console.error('[upload] upload failed, payment retained for retry', {
+        submittedHash,
+        error: message,
+      })
+      toast.error(
+        `${message} — payment ${submittedHash ? truncate(submittedHash) : 'tx'} was NOT consumed. Retry below without paying again.`,
+        { id: toastId, duration: 12_000 },
+      )
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  /** Retry the current files with the already-submitted (unconsumed) tx. */
+  const handleRetrySamePayment = async () => {
+    if (!paidTxHash) return
+    if (!selectedFiles.length) {
+      toast.error('Re-select the files, then retry with the same payment')
+      return
+    }
+    setUploading(true)
+    const toastId = toast.loading(
+      `Retrying upload with ${truncate(paidTxHash)} (no extra charge)…`,
+    )
+    try {
+      const data = await submitUpload(paidTxHash)
+      setResult(data)
+      setSelectedFiles([])
+      setPendingPayHash(undefined)
+      setPaidTxHash(null)
+      if (data.duplicate) {
+        toast.message('Already in your history — showing the existing file', {
+          id: toastId,
+        })
+      } else {
+        toast.success(`Paid ${PPT_FEE_LABEL} · pinned via MeshKit`, {
+          id: toastId,
+        })
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Retry failed', {
         id: toastId,
+        duration: 12_000,
       })
     } finally {
       setUploading(false)
@@ -177,7 +254,7 @@ export const Upload = () => {
   const handleRetrieve = async (file: UploadedFileResult) => {
     if (!ppt.isConnected || !ppt.address) {
       ppt.connectWallet()
-      toast.message('Connect MetaMask to pay 1 PPT for retrieve')
+      toast.message(`Connect MetaMask to pay ${PPT_FEE_LABEL} for retrieve`)
       return
     }
 
@@ -188,13 +265,22 @@ export const Upload = () => {
       setRetrievingCid(null)
       return
     }
-    const toastId = toast.loading('Paying 1 PPT for retrieve…')
+    const toastId = toast.loading(`Paying ${PPT_FEE_LABEL} for retrieve…`)
 
     try {
       if (!ppt.isOnPptChain) await ppt.ensureChain()
       const txHash = await ppt.payOnePpt()
       setPendingPayHash(txHash)
-      await waitForTxReceipt(txHash)
+      try {
+        // Best-effort only — the server verifies authoritatively. Never
+        // abandon a submitted payment on a client-side wait timeout.
+        await waitForTxReceipt(txHash, 30_000)
+      } catch (waitErr) {
+        console.warn(
+          '[retrieve] short client wait missed the receipt, continuing',
+          waitErr instanceof Error ? waitErr.message : waitErr,
+        )
+      }
 
       toast.loading('Retrieving via MeshKit…', { id: toastId })
 
@@ -251,8 +337,8 @@ export const Upload = () => {
         })
         toast.success(
           result?.encrypted
-            ? 'Paid 1 PPT \u00b7 decrypted \u2014 preview below'
-            : 'Paid 1 PPT \u00b7 retrieved \u2014 preview below',
+            ? `Paid ${PPT_FEE_LABEL} \u00b7 decrypted \u2014 preview below`
+            : `Paid ${PPT_FEE_LABEL} \u00b7 retrieved \u2014 preview below`,
           { id: toastId },
         )
       } else {
@@ -264,7 +350,7 @@ export const Upload = () => {
         a.click()
         a.remove()
         URL.revokeObjectURL(objectUrl)
-        toast.success('Paid 1 PPT \u00b7 retrieved via MeshKit', {
+        toast.success(`Paid ${PPT_FEE_LABEL} \u00b7 retrieved via MeshKit`, {
           id: toastId,
         })
       }
@@ -272,12 +358,13 @@ export const Upload = () => {
       setPendingPayHash(undefined)
       const message =
         err instanceof DOMException && err.name === 'TimeoutError'
-          ? 'Retrieve timed out after 5 minutes — try again'
+          ? 'Retrieve timed out after 5 minutes — payment NOT consumed, retry with the same transaction from history'
           : err instanceof Error
-            ? err.message
-            : 'Retrieve failed'
+            ? `${err.message} — payment NOT consumed, retry with the same transaction`
+            : 'Retrieve failed — payment NOT consumed'
       toast.error(message, {
         id: toastId,
+        duration: 12_000,
       })
     } finally {
       setRetrievingCid(null)
@@ -338,11 +425,11 @@ export const Upload = () => {
       borderRadius="10px"
     >
       <VStack align="start" spacing="0.15em">
-        <Text {...SECTION_LABEL_STYLE}>PPT payment · Arbitrum Sepolia</Text>
+        <Text {...SECTION_LABEL_STYLE}>USDC payment · Arbitrum One</Text>
         <Text fontSize="12px" color="var(--text-muted)">
           {ppt.isConnected && ppt.address
             ? `${truncate(ppt.address)} · ${ppt.isOnPptChain ? 'chain OK' : `switch to ${PPT_CHAIN_ID}`}`
-            : 'Connect MetaMask to pay 1 PPT per op'}
+            : `Connect MetaMask to pay ${PPT_FEE_LABEL} per op`}
         </Text>
       </VStack>
       {!ppt.isConnected ? (
@@ -372,7 +459,7 @@ export const Upload = () => {
         </Button>
       ) : (
         <Text fontSize="12px" color="#22c55e" fontWeight="600">
-          1 PPT / op
+          {PPT_FEE_LABEL} / op
         </Text>
       )}
     </HStack>
@@ -402,8 +489,8 @@ export const Upload = () => {
             </Text>
             <Text fontSize="13px" color="var(--text-muted)">
               {result.files.length} file{result.files.length !== 1 ? 's' : ''} ·{' '}
-              {formatFileSize(result.totalSize)} · via {activeNode.label} · 1
-              PPT
+              {formatFileSize(result.totalSize)} · via {activeNode.label} ·{' '}
+              {PPT_FEE_LABEL}
             </Text>
           </VStack>
         </HStack>
@@ -419,13 +506,13 @@ export const Upload = () => {
               Payment
             </Text>
             <Text fontSize="13px" color="var(--text-muted)">
-              1 PPT ·{' '}
+              {PPT_FEE_LABEL} ·{' '}
               <Text as="span" fontFamily="mono" color="var(--text-inverse)">
                 {truncate(result.payment.transactionHash)}
               </Text>{' '}
               <Box
                 as="a"
-                href={`https://sepolia.arbiscan.io/tx/${result.payment.transactionHash}`}
+                href={`https://arbiscan.io/tx/${result.payment.transactionHash}`}
                 target="_blank"
                 rel="noreferrer"
                 color="var(--primary-500)"
@@ -439,7 +526,7 @@ export const Upload = () => {
 
         <Box>
           <Text {...SECTION_LABEL_STYLE} mb="0.5em">
-            Files — retrieve costs 1 PPT each
+            Files — retrieve costs {PPT_FEE_LABEL} each
           </Text>
           {result.encrypted && (
             <Box>
@@ -593,7 +680,7 @@ export const Upload = () => {
                     borderRadius="8px"
                     _hover={{ bg: 'rgba(249,115,22,0.25)' }}
                   >
-                    Retrieve · 1 PPT
+                    Retrieve · {PPT_FEE_LABEL}
                   </Button>
                 </HStack>
                 {(() => {
@@ -658,7 +745,7 @@ export const Upload = () => {
             Upload with MeshKit
           </Text>
           <Text fontSize="13px" color="var(--text-muted)">
-            1 PPT on Arbitrum Sepolia · pin via MeshKit
+            {PPT_FEE_LABEL} on Arbitrum One · pin via MeshKit
           </Text>
         </VStack>
       </HStack>
@@ -706,7 +793,9 @@ export const Upload = () => {
         onClick={handleUpload}
         isLoading={uploading || isConfirmingPay}
         loadingText={
-          pendingPayHash ? 'Confirming PPT…' : 'Paying 1 PPT & pinning…'
+          pendingPayHash
+            ? 'Confirming USDC…'
+            : `Paying ${PPT_FEE_LABEL} & pinning…`
         }
         isDisabled={!selectedFiles.length || uploading || ppt.isPaying}
         className="upload-cta"
@@ -740,9 +829,41 @@ export const Upload = () => {
           : !selectedFiles.length
             ? 'Select files to upload'
             : encryptPassword.trim()
-              ? `Pay 1 PPT · encrypt & pin ${selectedFiles.length} file${selectedFiles.length !== 1 ? 's' : ''}`
-              : `Pay 1 PPT · pin ${selectedFiles.length} file${selectedFiles.length !== 1 ? 's' : ''}`}
+              ? `Pay ${PPT_FEE_LABEL} · encrypt & pin ${selectedFiles.length} file${selectedFiles.length !== 1 ? 's' : ''}`
+              : `Pay ${PPT_FEE_LABEL} · pin ${selectedFiles.length} file${selectedFiles.length !== 1 ? 's' : ''}`}
       </Button>
+
+      {paidTxHash && !result && (
+        <Box
+          p="0.85em 1em"
+          bg="rgba(249,115,22,0.08)"
+          border="1px solid rgba(249,115,22,0.25)"
+          borderRadius="10px"
+          alignSelf="stretch"
+        >
+          <Text fontSize="12px" color="var(--text-muted)" mb="0.6em">
+            Payment{' '}
+            <Text as="span" fontFamily="mono" color="var(--text-inverse)">
+              {truncate(paidTxHash)}
+            </Text>{' '}
+            was submitted but the upload didn&apos;t complete. It was NOT
+            consumed — retry without paying again.
+          </Text>
+          <Button
+            size="sm"
+            onClick={handleRetrySamePayment}
+            isLoading={uploading}
+            loadingText="Retrying…"
+            isDisabled={!selectedFiles.length || uploading}
+            variant="outline"
+            borderColor="rgba(249,115,22,0.4)"
+            color="var(--primary-500)"
+            borderRadius="8px"
+          >
+            Retry upload — no extra charge
+          </Button>
+        </Box>
+      )}
 
       <HStack
         spacing="0.6em"
@@ -760,7 +881,7 @@ export const Upload = () => {
           <Text as="span" color="var(--text-inverse)" fontFamily="mono">
             {truncate(PPT_TREASURY)}
           </Text>
-          . Each upload and each retrieve costs exactly 1 PPT.
+          . Each upload and each retrieve costs exactly {PPT_FEE_LABEL}.
         </Text>
       </HStack>
     </VStack>

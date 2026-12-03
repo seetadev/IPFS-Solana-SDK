@@ -29,7 +29,7 @@ export const Transactions = () => {
 
   const openExplorer = (signature: string) => {
     if (selectedChain === 'arb') {
-      window.open(getArbitrumExplorerTxUrl(signature), '_blank')
+      window.open(getArbitrumExplorerTxUrl(signature, 'mainnet'), '_blank')
     } else if (selectedChain === 'eth') {
       window.open(getEthereumExplorerTxUrl(signature), '_blank')
     } else if (selectedChain === 'fil') {

@@ -54,7 +54,7 @@ export const getUserHistory = async (
       .select()
       .from(uploads)
       .where(and(ownerMatch, paymentChainFilter))
-      .orderBy(desc(uploads.createdAt))
+      .orderBy(desc(uploads.createdAt), desc(uploads.id))
       .limit(limit)
       .offset(offset)
 

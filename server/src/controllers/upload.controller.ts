@@ -1,7 +1,7 @@
 import { isEncryptedPayload } from '@ipfs-meshkit/meshkit'
 import * as Sentry from '@sentry/node'
 import { PublicKey } from '@solana/web3.js'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db, findUploadIdByTxHash } from '../db/db.js'
 import { configTable, uploads } from '../db/schema.js'
@@ -20,7 +20,10 @@ import {
 import { getExpiryDate, getPaginationParams } from '../utils/functions.js'
 import { logger } from '../utils/logger.js'
 import {
+  PPT_CHAIN_ID,
+  PPT_DECIMALS,
   PPT_FEE_AMOUNT,
+  PPT_FEE_LABEL,
   PPT_PAYMENT_CHAIN,
   PPT_PAYMENT_TOKEN,
   PPT_TOKEN_ADDRESS,
@@ -58,14 +61,14 @@ function extractNodeHeaders(req: {
 }
 
 /**
- * Require a verified 1 PPT transfer on Arbitrum Sepolia before MeshKit IO.
+ * Require a verified 0.01 USDC transfer on Arbitrum One before MeshKit IO.
  * Accepts tx hash + payer from body fields or X-PPT-Tx-Hash / X-User-Address headers.
  */
 async function requirePptPayment(
   req: Request,
 ): Promise<
   | { ok: true; txHash: string; payer: string }
-  | { ok: false; status: number; message: string }
+  | { ok: false; status: number; message: string; reusable: boolean }
 > {
   const body = (req.body ?? {}) as Record<string, unknown>
   const headerTx = req.headers['x-ppt-tx-hash']
@@ -88,8 +91,9 @@ async function requirePptPayment(
     return {
       ok: false,
       status: 402,
+      reusable: false,
       message:
-        'PPT payment required: provide transactionHash of a 1 PPT transfer on Arbitrum Sepolia',
+        'USDC payment required: provide transactionHash of a 0.01 USDC transfer on Arbitrum One',
     }
   }
 
@@ -97,7 +101,8 @@ async function requirePptPayment(
     return {
       ok: false,
       status: 400,
-      message: 'userAddress (0x…) that paid the PPT fee is required',
+      reusable: true,
+      message: 'userAddress (0x…) that paid the USDC fee is required',
     }
   }
 
@@ -107,7 +112,8 @@ async function requirePptPayment(
     return {
       ok: false,
       status: 409,
-      message: 'This PPT transaction was already used',
+      reusable: false,
+      message: 'This USDC transaction was already used',
     }
   }
 
@@ -119,27 +125,71 @@ async function requirePptPayment(
   })
 
   if (!verified) {
-    return {
-      ok: false,
-      status: 402,
-      message: `PPT payment verification failed${reason ? `: ${reason}` : ''}`,
+    // None of these paths consume the payment, so the same transactionHash
+    // can be retried — surface that explicitly for the UI retry flow.
+    switch (reason) {
+      case 'rpc_unreachable':
+        return {
+          ok: false,
+          status: 502,
+          reusable: true,
+          message:
+            'USDC verification service unreachable — payment NOT consumed. Retry with the same transactionHash.',
+        }
+      case 'wrong_chain':
+        return {
+          ok: false,
+          status: 402,
+          reusable: false,
+          message: `USDC payment is on the wrong chain (expected Arbitrum One chainId ${PPT_CHAIN_ID}). Pay with MetaMask on Arbitrum One and retry — this transaction was NOT consumed.`,
+        }
+      case 'receipt_timeout':
+        return {
+          ok: false,
+          status: 402,
+          reusable: true,
+          message:
+            'USDC transaction not found on Arbitrum One after 90s. If Arbiscan shows it confirmed, retry with the same transactionHash (no double charge) — it was NOT consumed.',
+        }
+      case 'tx_reverted':
+        return {
+          ok: false,
+          status: 402,
+          reusable: false,
+          message:
+            'USDC transaction reverted on-chain — no payment was taken. Send a new transfer and retry.',
+        }
+      case 'no_matching_transfer':
+        return {
+          ok: false,
+          status: 402,
+          reusable: true,
+          message: `No matching USDC Transfer found (expected ${PPT_FEE_LABEL} to ${getPptTreasury()} from ${payer}). Check token, treasury and amount — this transaction was NOT consumed.`,
+        }
+      default:
+        return {
+          ok: false,
+          status: 402,
+          reusable: true,
+          message: `USDC payment verification failed${reason ? `: ${reason}` : ''} — payment NOT consumed, retry with the same transactionHash.`,
+        }
     }
   }
 
   return { ok: true, txHash, payer }
 }
 
-/** Public PPT gate config for the UI. */
+/** Public USDC gate config for the UI. */
 export const getPptConfig = async (_req: Request, res: Response) => {
   return res.status(200).json({
     tokenAddress: PPT_TOKEN_ADDRESS,
     treasury: getPptTreasury(),
-    chainId: 421614,
-    network: 'arbitrumSepolia',
+    chainId: PPT_CHAIN_ID,
+    network: 'arbitrumOne',
     feeAmount: PPT_FEE_AMOUNT.toString(),
-    feeLabel: '1 PPT',
-    decimals: 18,
-    explorer: 'https://sepolia.arbiscan.io',
+    feeLabel: PPT_FEE_LABEL,
+    decimals: PPT_DECIMALS,
+    explorer: 'https://arbiscan.io',
   })
 }
 import { createDepositTransaction } from './solana.controller.js'
@@ -874,10 +924,10 @@ export const verifyUsdFcPayment = async (req: Request, res: Response) => {
 }
 
 /**
- * MeshKit upload — pin files after a verified 1 PPT payment on Arbitrum Sepolia.
+ * MeshKit upload — pin files after a verified 0.01 USDC payment on Arbitrum One.
  *
  * Body:  userAddress   (required) — EVM wallet that paid
- *        transactionHash / txHash (required) — PPT transfer tx
+ *        transactionHash / txHash (required) — USDC transfer tx
  *        encryptPassword (optional) — MeshKit AES-256-GCM encrypt-on-upload
  *        userEmail     (optional)
  *        directoryName (optional)
@@ -891,7 +941,9 @@ export const uploadMeshkit = async (req: Request, res: Response) => {
   try {
     const payment = await requirePptPayment(req)
     if (!payment.ok) {
-      return res.status(payment.status).json({ message: payment.message })
+      return res
+        .status(payment.status)
+        .json({ message: payment.message, reusable: payment.reusable })
     }
 
     const { totalSize, fileMap, fileArray } = fileBuilder(req.files)
@@ -927,14 +979,53 @@ export const uploadMeshkit = async (req: Request, res: Response) => {
     const createdAt = new Date().toISOString().split('T')[0]
 
     const responseFiles = []
+    let duplicateCount = 0
 
     for (const pinned of pinnedFiles) {
       const original = fileArray.find((f) => f.originalname === pinned.name)
       const size =
         original?.size ?? fileMap[pinned.name]?.buffer.byteLength ?? 0
 
+      // Same wallet + same content (CID) already stored and active: don't
+      // create a second history row for the identical file. The payment is
+      // deliberately left unconsumed so it stays reusable for another file.
+      const [existing] = await db
+        .select()
+        .from(uploads)
+        .where(
+          and(
+            eq(uploads.depositKey, depositKey),
+            eq(uploads.contentCid, pinned.cid),
+            eq(uploads.deletionStatus, 'active'),
+          ),
+        )
+        .limit(1)
+
+      if (existing) {
+        duplicateCount += 1
+        logger.info('MeshKit upload skipped (already in history)', {
+          cid: pinned.cid,
+          userAddress: depositKey,
+          existingId: existing.id,
+        })
+        responseFiles.push({
+          name: existing.fileName || pinned.name,
+          size: Number(existing.fileSize) || size,
+          type: existing.fileType || pinned.mimetype,
+          cid: existing.contentCid,
+          url: gatewayUrl(
+            existing.contentCid,
+            existing.fileName ?? undefined,
+            gatewayBase,
+            existing.kuboNodeUrl ?? pinnedOn ?? nodeUrl ?? undefined,
+          ),
+          retrieveUrl: `/upload/retrieve/${encodeURIComponent(existing.contentCid)}`,
+        })
+        continue
+      }
+
       await db.insert(uploads).values({
-        depositAmount: 1, // 1 PPT per upload operation
+        depositAmount: 10000, // 0.01 USDC in atomic units (6 decimals) per upload
         durationDays: 365,
         contentCid: pinned.cid,
         depositKey,
@@ -982,7 +1073,7 @@ export const uploadMeshkit = async (req: Request, res: Response) => {
       pptTx: payment.txHash,
     })
 
-    logger.info('MeshKit upload complete (PPT gated)', {
+    logger.info('MeshKit upload complete (USDC gated)', {
       cid: primaryCid,
       userAddress: depositKey,
       fileCount: pinnedFiles.length,
@@ -991,8 +1082,14 @@ export const uploadMeshkit = async (req: Request, res: Response) => {
       pptTx: payment.txHash,
     })
 
+    const allDuplicates =
+      pinnedFiles.length > 0 && duplicateCount === pinnedFiles.length
+
     return res.status(200).json({
-      message: 'Files uploaded and pinned via MeshKit (1 PPT paid)',
+      message: allDuplicates
+        ? 'File already in your history — no new row created (payment NOT consumed, reusable for another file)'
+        : 'Files uploaded and pinned via MeshKit (0.01 USDC paid)',
+      duplicate: allDuplicates,
       cid: primaryCid,
       url: gatewayUrl(
         primaryCid,
@@ -1025,7 +1122,7 @@ export const uploadMeshkit = async (req: Request, res: Response) => {
 
 /**
  * Retrieve file bytes by CID via meshkit.retrieve().
- * Requires a fresh 1 PPT payment (txHash + userAddress via query or headers).
+ * Requires a fresh 0.01 USDC payment (txHash + userAddress via query or headers).
  *
  * GET /upload/retrieve/:cid
  * Query: password (optional), txHash, userAddress
@@ -1040,7 +1137,9 @@ export const retrieveMeshkit = async (req: Request, res: Response) => {
 
     const payment = await requirePptPayment(req)
     if (!payment.ok) {
-      return res.status(payment.status).json({ message: payment.message })
+      return res
+        .status(payment.status)
+        .json({ message: payment.message, reusable: payment.reusable })
     }
 
     const { nodeUrl: headerNodeUrl } = extractNodeHeaders(req)
@@ -1092,7 +1191,7 @@ export const retrieveMeshkit = async (req: Request, res: Response) => {
     }
 
     // Encrypted payload but no password: the bytes would download as
-    // undecryptable garbage. Fail fast WITHOUT consuming the PPT payment
+    // undecryptable garbage. Fail fast WITHOUT consuming the USDC payment
     // so the same transaction can be retried with the password.
     if (!password && isEncryptedPayload(bytes)) {
       return res.status(400).json({
@@ -1104,11 +1203,11 @@ export const retrieveMeshkit = async (req: Request, res: Response) => {
     const filename = meta?.fileName || 'download'
     const mimetype = meta?.fileType || 'application/octet-stream'
 
-    // Consume the PPT tx so it cannot be replayed.
+    // Consume the USDC tx so it cannot be replayed.
     // created_at / expires_at are SQL dates.
     const createdAt = new Date().toISOString().split('T')[0]
     await db.insert(uploads).values({
-      depositAmount: 1, // 1 PPT per retrieve operation
+      depositAmount: 10000, // 0.01 USDC in atomic units (6 decimals) per retrieve
       durationDays: 0,
       contentCid: cid,
       depositKey: payment.payer.slice(0, 44),

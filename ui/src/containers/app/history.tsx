@@ -26,6 +26,7 @@ import { getApiBase } from '@/lib/meshkit-guest'
 import { waitForTxReceipt } from '@/lib/wait-tx'
 import type { Filter } from '@/lib/types'
 import { formatFileSize } from '@/lib/utils'
+import { PPT_FEE_LABEL } from '@/config/ppt'
 
 export const UploadHistory = () => {
   const { address } = useAccount()
@@ -69,12 +70,12 @@ export const UploadHistory = () => {
   ) => {
     if (!ppt.isConnected || !ppt.address) {
       ppt.connectWallet()
-      toast.message('Connect MetaMask to pay 1 PPT for retrieve')
+      toast.message(`Connect MetaMask to pay ${PPT_FEE_LABEL} for retrieve`)
       return
     }
 
     setRetrievingCid(cid)
-    const toastId = toast.loading('Paying 1 PPT for retrieve…')
+    const toastId = toast.loading(`Paying ${PPT_FEE_LABEL} for retrieve…`)
     try {
       if (!ppt.isOnPptChain) await ppt.ensureChain()
       const txHash = await ppt.payOnePpt()
@@ -128,9 +129,12 @@ export const UploadHistory = () => {
             [cid]: { url: objectUrl, type: blobType, name: filename },
           }
         })
-        toast.success('Paid 1 PPT \u00b7 retrieved \u2014 preview below', {
-          id: toastId,
-        })
+        toast.success(
+          `Paid ${PPT_FEE_LABEL} \u00b7 retrieved \u2014 preview below`,
+          {
+            id: toastId,
+          },
+        )
       } else {
         const objectUrl = URL.createObjectURL(blob)
         const a = document.createElement('a')
@@ -140,7 +144,7 @@ export const UploadHistory = () => {
         a.click()
         a.remove()
         URL.revokeObjectURL(objectUrl)
-        toast.success('Paid 1 PPT \u00b7 retrieved via MeshKit', {
+        toast.success(`Paid ${PPT_FEE_LABEL} \u00b7 retrieved via MeshKit`, {
           id: toastId,
         })
       }
@@ -209,7 +213,7 @@ export const UploadHistory = () => {
           justify="space-between"
         >
           <Text fontSize="13px" color="var(--text-muted)">
-            Connect MetaMask (Arbitrum Sepolia) to retrieve — 1 PPT each
+            Connect MetaMask (Arbitrum One) to retrieve — {PPT_FEE_LABEL} each
           </Text>
           <Button size="sm" onClick={ppt.connectWallet}>
             Connect
@@ -309,9 +313,9 @@ export const UploadHistory = () => {
                     )
                   }
                   isLoading={retrievingCid === file.cid}
-                  loadingText="1 PPT…"
+                  loadingText={`${PPT_FEE_LABEL}…`}
                 >
-                  Retrieve · 1 PPT
+                  Retrieve · {PPT_FEE_LABEL}
                 </Button>
                 <Input
                   type="password"

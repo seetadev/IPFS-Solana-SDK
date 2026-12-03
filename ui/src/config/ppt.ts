@@ -1,24 +1,31 @@
 import { getAddress } from 'viem'
-import { arbitrumSepolia } from 'wagmi/chains'
+import { arbitrum } from 'wagmi/chains'
 
-/** Park Pro Token on Arbitrum Sepolia — matches MeshKit gated-access preset. */
-export const PPT_TOKEN_ADDRESS =
-  '0x38c505EE3FDf02C0A041B08611aDB2F1d92DF410' as const
+/** Circle native USDC on Arbitrum One. Override with VITE_ARB_USDC. */
+const DEFAULT_ARB_ONE_USDC =
+  '0xaf88d065e77c8cC2239327C5EDb3A432268e5831' as const
 
-export const PPT_CHAIN_ID = arbitrumSepolia.id
+export const PPT_TOKEN_ADDRESS = getAddress(
+  (
+    import.meta.env.VITE_ARB_USDC || DEFAULT_ARB_ONE_USDC
+  ).toLowerCase() as `0x${string}`,
+)
 
-/** 1 PPT per MeshKit operation (18 decimals). */
-export const PPT_FEE_AMOUNT = 10n ** 18n
+export const PPT_CHAIN_ID = arbitrum.id
 
-export const PPT_DECIMALS = 18
+export const PPT_DECIMALS = 6
+
+/** 0.01 USDC per MeshKit operation (6 decimals => 10_000 atomic units). */
+export const PPT_FEE_AMOUNT = 10_000n
+
+export const PPT_FEE_LABEL = '0.01 USDC'
 
 /**
  * Fee recipient. Override with VITE_PPT_TREASURY.
- * Defaults to the Arbitrum Sepolia PPT deployer (EIP-55 checksum).
  * Lowercased before getAddress so mixed-case env values still parse.
  */
 const DEFAULT_PPT_TREASURY =
-  '0xe98106BFfEd8A04979A351456ad5D2b4eE2dbDe8' as const
+  '0x1F3305F4d20F49c3505B5175d76A6619E4d00B38' as const
 
 export const PPT_TREASURY = getAddress(
   (

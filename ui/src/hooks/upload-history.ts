@@ -14,7 +14,7 @@ export function useUploadHistory() {
       url.searchParams.set('userAddress', address!.toLowerCase())
       url.searchParams.set('page', '1')
       url.searchParams.set('limit', '50')
-      url.searchParams.set('chain', 'arb-sep')
+      url.searchParams.set('chain', 'arb-one')
 
       let res: Response
       try {
@@ -84,23 +84,41 @@ export function useUploadHistory() {
               uploadedAt: deposit.createdAt,
               signature: deposit.transactionHash || '',
               duration: deposit.durationDays,
-              cost: Number(deposit.depositAmount) || 1,
+              cost:
+                Number(deposit.depositAmount) >= 1000
+                  ? Number(deposit.depositAmount) / 1_000_000
+                  : Number(deposit.depositAmount) || 0.01,
               status,
             }
           },
         )
+        .sort(
+          (a: { id: string }, b: { id: string }) => Number(b.id) - Number(a.id),
+        )
 
-      const totalStorage = transformedFiles.reduce((sum, f) => sum + f.size, 0)
-      const activeFiles = transformedFiles.filter(
+      // Same content (CID) can have multiple rows when a file was paid for
+      // and uploaded more than once. Collapse to one card per CID (latest
+      // row wins) so a single file never appears twice in history.
+      const byCid = new Map<string, (typeof transformedFiles)[number]>()
+      for (const f of transformedFiles) {
+        const prev = byCid.get(f.cid)
+        if (!prev || Number(f.id) > Number(prev.id)) byCid.set(f.cid, f)
+      }
+      const dedupedFiles = [...byCid.values()].sort(
+        (a, b) => Number(b.id) - Number(a.id),
+      )
+
+      const totalStorage = dedupedFiles.reduce((sum, f) => sum + f.size, 0)
+      const activeFiles = dedupedFiles.filter(
         (f) => f.status === 'active',
       ).length
 
       return {
-        files: transformedFiles,
+        files: dedupedFiles,
         stats: {
-          totalFiles: transformedFiles.length,
+          totalFiles: dedupedFiles.length,
           totalStorage,
-          totalSpent: transformedFiles.reduce((s, f) => s + f.cost, 0),
+          totalSpent: dedupedFiles.reduce((s, f) => s + f.cost, 0),
           activeFiles,
         } satisfies DashboardStats,
       }

@@ -44,7 +44,7 @@ export const Metrics = () => {
   const pptBalanceLabel = !isConnected
     ? 'Connect wallet'
     : pptRaw != null
-      ? `${Number(formatUnits(pptRaw, PPT_DECIMALS)).toFixed(2)} PPT`
+      ? `${Number(formatUnits(pptRaw, PPT_DECIMALS)).toFixed(2)} USDC`
       : '-.----'
 
   if (isLoading) {
@@ -75,8 +75,8 @@ export const Metrics = () => {
     {
       icon: CurrencyCircleDollarIcon,
       label: 'Total Spent',
-      value: `${stats.totalSpent.toFixed(2)} PPT`,
-      subValue: '1 PPT per op',
+      value: `${stats.totalSpent.toFixed(2)} USDC`,
+      subValue: '0.01 USDC per op',
       color: 'var(--info)',
       bgColor: 'rgba(59, 130, 246, 0.1)',
     },
@@ -91,16 +91,16 @@ export const Metrics = () => {
     {
       icon: ChartLineIcon,
       label: 'Average Cost',
-      value: `${averageCost.toFixed(2)} PPT`,
+      value: `${averageCost.toFixed(2)} USDC`,
       subValue: 'per file',
       color: 'var(--primary-500)',
       bgColor: 'rgba(249, 115, 22, 0.1)',
     },
     {
       icon: WalletIcon,
-      label: 'PPT Balance',
+      label: 'USDC Balance',
       value: pptBalanceLabel,
-      subValue: 'Arbitrum Sepolia',
+      subValue: 'Arbitrum One',
       color: 'var(--success)',
       bgColor: 'rgba(16, 185, 129, 0.1)',
     },
@@ -286,7 +286,7 @@ export const Metrics = () => {
                 fontWeight="var(--font-weight-semibold)"
                 color="var(--text-inverse)"
               >
-                {stats.totalSpent.toFixed(2)} PPT
+                {stats.totalSpent.toFixed(2)} USDC
               </Text>
             </Box>
 
@@ -303,7 +303,7 @@ export const Metrics = () => {
                 fontWeight="var(--font-weight-semibold)"
                 color="var(--text-inverse)"
               >
-                1 PPT / op
+                0.01 USDC / op
               </Text>
             </Box>
 
@@ -320,7 +320,7 @@ export const Metrics = () => {
                 fontWeight="var(--font-weight-semibold)"
                 color="var(--text-inverse)"
               >
-                {averageCost.toFixed(2)} PPT
+                {averageCost.toFixed(2)} USDC
               </Text>
             </Box>
 
@@ -332,7 +332,7 @@ export const Metrics = () => {
               alignItems="center"
             >
               <Text fontSize="var(--font-size-sm)" color="var(--text-muted)">
-                PPT Balance:
+                USDC Balance:
               </Text>
               <Text
                 fontSize="var(--font-size-sm)"

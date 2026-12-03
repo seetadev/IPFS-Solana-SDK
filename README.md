@@ -14,14 +14,14 @@
 
 ## Run locally
 
-Uploads pin files on a Kubo IPFS node. The site charges 1 PPT on Arbitrum Sepolia per upload and per retrieve.
+Uploads pin files on a Kubo IPFS node. The site charges 0.01 USDC on Arbitrum One per upload and per retrieve.
 
 ### Prerequisites
 
 - [Node.js 20+](https://nodejs.org/)
 - [pnpm 10](https://pnpm.io/installation) (`corepack enable && corepack prepare pnpm@10.11.0 --activate`)
 - A Postgres database and its connection string ([Neon](https://neon.tech) works)
-- [MetaMask](https://metamask.io/) on Arbitrum Sepolia, with a little ETH for gas and 1 PPT per upload or retrieve
+- [MetaMask](https://metamask.io/) on Arbitrum One, with a little ETH for gas and 0.01 USDC per upload or retrieve
 
 ### 1. Install
 
@@ -49,8 +49,8 @@ Edit `server/.env`. The process exits on startup if any of these are empty:
 | `RESEND_API_KEY` | From [Resend](https://resend.com). Any non-empty placeholder is enough if you are not sending expiry email. |
 | `KUBO_NODES` | Kubo RPC that should store the files. The example points at `https://kubo-render.onrender.com`. Use `http://127.0.0.1:5001` for a Kubo daemon on this machine. |
 | `IPFS_GATEWAY` | Gateway that serves `/ipfs/<cid>`. For the hosted node, `https://kubo-render.onrender.com`. |
-| `PPT_TREASURY` | Wallet that receives the 1 PPT fee. The example already has the project treasury. |
-| `PPT_RPC_URL` | Arbitrum Sepolia RPC. The example already has the public endpoint. |
+| `PPT_TREASURY` | Wallet that receives the 0.01 USDC fee. The example already has the project treasury. |
+| `PPT_RPC_URL` | Arbitrum One RPC. The example already has the public endpoint. |
 
 `PORT` defaults to `5040`.
 
@@ -73,7 +73,7 @@ For a local API, set:
 VITE_API_URL=http://localhost:5040
 ```
 
-Leave `VITE_PPT_TREASURY` and `VITE_ARB_SEPOLIA_RPC_URL` as they are in the example unless you are pointing at a different treasury or RPC.
+Leave `VITE_PPT_TREASURY` and `VITE_ARB_RPC_URL` as they are in the example unless you are pointing at a different treasury or RPC.
 
 ### 4. Start the API and the site
 
@@ -95,9 +95,9 @@ pnpm dev
 ### 5. Upload
 
 1. Open [http://localhost:3000](http://localhost:3000).
-2. Connect MetaMask and switch to Arbitrum Sepolia.
-3. Choose a file and pay 1 PPT. The API pins it on the Kubo node in `KUBO_NODES`.
-4. Retrieve is a second 1 PPT payment. The file is served from that same node: `https://<kubo-host>/ipfs/<cid>`.
+2. Connect MetaMask and switch to Arbitrum One.
+3. Choose a file and pay 0.01 USDC. The API pins it on the Kubo node in `KUBO_NODES`.
+4. Retrieve is a second 0.01 USDC payment. The file is served from that same node: `https://<kubo-host>/ipfs/<cid>`.
 
 Public gateways such as ipfs.io only work when that Kubo node is dialable on the public IPFS swarm. The hosted Render node is not, so use its own gateway.
 

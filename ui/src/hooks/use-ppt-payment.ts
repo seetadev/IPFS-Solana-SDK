@@ -11,12 +11,13 @@ import {
   PPT_CHAIN_ID,
   PPT_ERC20_ABI,
   PPT_FEE_AMOUNT,
+  PPT_FEE_LABEL,
   PPT_TOKEN_ADDRESS,
   PPT_TREASURY,
 } from '@/config/ppt'
 
 /**
- * Pay 1 PPT on Arbitrum Sepolia for a MeshKit operation.
+ * Pay 0.01 USDC on Arbitrum One for a MeshKit operation.
  * Returns the confirmed transaction hash.
  */
 export function usePptPayment() {
@@ -53,13 +54,13 @@ export function usePptPayment() {
     setError(null)
 
     if (!address) {
-      throw new Error('Connect MetaMask on Arbitrum Sepolia first')
+      throw new Error('Connect MetaMask on Arbitrum One first')
     }
 
     await ensureChain()
 
-    // Arbitrum Sepolia baseFee (~0.06 gwei) drifts between estimation and
-    // inclusion, so viem/MetaMask defaults land just under baseFee.
+    // Arbitrum One baseFee drifts between estimation and inclusion, so
+    // viem/MetaMask defaults can land just under baseFee.
     // Anchor to the LIVE baseFee and 2x it: still <$0.01, never underpays.
     if (!publicClient) {
       console.warn('[ppt] no publicClient, using wallet fee defaults')
@@ -124,6 +125,6 @@ export function usePptPayment() {
     payOnePpt,
     reset,
     treasury: PPT_TREASURY,
-    feeLabel: '1 PPT',
+    feeLabel: PPT_FEE_LABEL,
   }
 }

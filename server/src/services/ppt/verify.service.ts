@@ -1,8 +1,9 @@
 import fetch from 'node-fetch'
 import {
+  PPT_CHAIN_ID,
   PPT_FEE_AMOUNT,
-  PPT_RPC_URL,
   PPT_TOKEN_ADDRESS,
+  getPptRpcUrls,
   getPptTreasury,
 } from '../../utils/ppt/constants.js'
 import { logger } from '../../utils/logger.js'
@@ -32,7 +33,7 @@ interface VerifyPptPaymentArgs {
   from: string
   /** Defaults to PPT_TREASURY / deployer */
   to?: string
-  /** Defaults to 1 PPT */
+  /** Defaults to 0.01 USDC */
   expectedAmount?: bigint
 }
 
@@ -59,33 +60,54 @@ async function getReceipt(
   })
 
   if (!response.ok) {
-    throw new Error(`Arbitrum Sepolia RPC failed: ${response.status}`)
+    throw new Error(`Arbitrum One RPC failed: ${response.status}`)
   }
 
   const data = (await response.json()) as { result: RpcReceipt | null }
   return data.result
 }
 
+interface WaitForReceiptOutcome {
+  receipt: RpcReceipt | null
+  /** The RPC that served the receipt (or the last healthy one). */
+  workingUrl: string | null
+  /** True if at least one RPC answered (even with a null receipt). */
+  rpcHealthy: boolean
+}
+
+/**
+ * Poll `eth_getTransactionReceipt` across all configured RPCs.
+ * Tries each URL in order per round so a rate-limited (429) or stalled
+ * primary fails over to the fallback instead of burning the full 90s
+ * deadline and surfacing a misleading `receipt_timeout`.
+ */
 async function waitForReceipt(
-  rpcUrl: string,
+  rpcUrls: string[],
   txHash: string,
-): Promise<RpcReceipt | null> {
+): Promise<WaitForReceiptOutcome> {
   const deadline = Date.now() + RECEIPT_TIMEOUT_MS
+  let rpcHealthy = false
 
   while (Date.now() < deadline) {
-    try {
-      const receipt = await getReceipt(rpcUrl, txHash)
-      if (receipt) return receipt
-    } catch (err) {
-      // Transient RPC failure (timeout, 5xx, network blip) — keep polling
-      // until the deadline instead of failing a valid payment instantly.
-      logger.warn('PPT verify: receipt poll failed, retrying', {
-        txHash,
-        error: err instanceof Error ? err.message : String(err),
-      })
+    for (const rpcUrl of rpcUrls) {
+      try {
+        const receipt = await getReceipt(rpcUrl, txHash)
+        // A well-formed JSON-RPC answer (receipt or null) proves the
+        // endpoint is reachable — distinct from "tx not found yet".
+        rpcHealthy = true
+        if (receipt) return { receipt, workingUrl: rpcUrl, rpcHealthy }
+      } catch (err) {
+        // Transient RPC failure (timeout, 429, 5xx, network blip) — try
+        // the next endpoint in this round instead of giving up.
+        logger.warn('USDC verify: receipt poll failed, retrying', {
+          txHash,
+          rpcUrl,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
     }
 
-    logger.info('PPT verify: waiting for receipt', {
+    logger.info('USDC verify: waiting for receipt', {
       txHash,
       remainingMs: deadline - Date.now(),
     })
@@ -95,12 +117,41 @@ async function waitForReceipt(
     )
   }
 
-  return null
+  return { receipt: null, workingUrl: null, rpcHealthy }
+}
+
+/** Fetch the transaction's chainId to detect wrong-chain payments. */
+async function getTransactionChainId(
+  rpcUrl: string,
+  txHash: string,
+): Promise<number | null> {
+  const response = await fetch(rpcUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'eth_getTransactionByHash',
+      params: [txHash],
+      id: 1,
+    }),
+    signal: AbortSignal.timeout(RECEIPT_REQUEST_TIMEOUT_MS),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Arbitrum One RPC failed: ${response.status}`)
+  }
+
+  const data = (await response.json()) as {
+    result: { chainId?: string } | null
+  }
+  if (!data.result?.chainId) return null
+  const parsed = Number.parseInt(data.result.chainId, 16)
+  return Number.isSafeInteger(parsed) ? parsed : null
 }
 
 /**
- * Verify a PPT ERC-20 Transfer on Arbitrum Sepolia.
- * Expects Transfer(from → treasury) for at least `expectedAmount` (default 1 PPT).
+ * Verify a USDC ERC-20 Transfer on Arbitrum One.
+ * Expects Transfer(from → treasury) for at least `expectedAmount` (default 0.01 USDC).
  */
 export async function verifyPptPayment(
   args: VerifyPptPaymentArgs,
@@ -114,15 +165,52 @@ export async function verifyPptPayment(
     return { verified: false, reason: 'invalid_tx_hash' }
   }
 
-  const receipt = await waitForReceipt(PPT_RPC_URL, txHash)
+  const { receipt, workingUrl, rpcHealthy } = await waitForReceipt(
+    getPptRpcUrls(),
+    txHash,
+  )
 
   if (!receipt) {
-    logger.warn('PPT verify: no receipt after timeout', { txHash })
+    // Distinguish "no RPC reachable" from "RPC healthy but tx unknown".
+    // Both previously surfaced as `receipt_timeout`, which is misleading
+    // when the public endpoint is throttling or the env RPC is stale.
+    if (!rpcHealthy) {
+      logger.warn('USDC verify: all RPCs unreachable during polling', {
+        txHash,
+      })
+      return { verified: false, reason: 'rpc_unreachable' }
+    }
+    logger.warn('USDC verify: no receipt after timeout', { txHash })
     return { verified: false, reason: 'receipt_timeout' }
   }
 
+  // Guard against wrong-chain payments (e.g. Sepolia tx submitted after
+  // the mainnet cutover): the receipt exists on the other chain, so without
+  // this check the user would see `no_matching_transfer` or a timeout.
+  try {
+    const txChainId = await getTransactionChainId(
+      workingUrl ?? getPptRpcUrls()[0],
+      txHash,
+    )
+    if (txChainId !== null && txChainId !== PPT_CHAIN_ID) {
+      logger.warn('USDC verify: transaction is on the wrong chain', {
+        txHash,
+        txChainId,
+        expectedChainId: PPT_CHAIN_ID,
+      })
+      return { verified: false, reason: 'wrong_chain' }
+    }
+  } catch (err) {
+    // Chain check is best-effort: a blip here must not fail an otherwise
+    // valid receipt — continue to Transfer matching below.
+    logger.warn('USDC verify: chainId check failed, continuing', {
+      txHash,
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+
   if (receipt.status !== '0x1') {
-    logger.warn('PPT verify: transaction reverted', { txHash })
+    logger.warn('USDC verify: transaction reverted', { txHash })
     return { verified: false, reason: 'tx_reverted' }
   }
 
@@ -139,7 +227,7 @@ export async function verifyPptPayment(
     const actualAmount = BigInt(log.data)
 
     if (actualAmount >= expectedAmount) {
-      logger.info('PPT payment verified', {
+      logger.info('USDC payment verified', {
         txHash,
         actualAmount: actualAmount.toString(),
         expectedAmount: expectedAmount.toString(),
@@ -148,7 +236,7 @@ export async function verifyPptPayment(
     }
   }
 
-  logger.warn('PPT verify: no matching Transfer event', {
+  logger.warn('USDC verify: no matching Transfer event', {
     txHash,
     from,
     to,
