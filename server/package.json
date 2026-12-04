@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "TZ=UTC NODE_OPTIONS='--experimental-vm-modules' jest",
+    "test": "TZ=Asia/Kolkata NODE_OPTIONS='--experimental-vm-modules' jest",
     "start": "tsx scripts/migrate.ts production && tsc -b && node dist/index.js",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
