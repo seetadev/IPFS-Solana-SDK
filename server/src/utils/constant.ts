@@ -13,14 +13,16 @@ export const ONE_BILLION_LAMPORTS = 1_000_000_000
 export const getNewStorageExpirationDate = (
   expirationDate: string,
   duration: number,
+  today: Date = new Date(),
 ): string => {
   const uploadExpirationDate = expirationDate
     ? new Date(expirationDate)
-    : new Date()
+    : new Date(today)
 
-  const today = new Date()
-  const baseDate = uploadExpirationDate > today ? uploadExpirationDate : today
-  baseDate.setUTCDate(baseDate.getDate() + duration)
+  const baseDate = new Date(
+    uploadExpirationDate > today ? uploadExpirationDate : today,
+  )
+  baseDate.setUTCDate(baseDate.getUTCDate() + duration)
   const newStorageExpirationDate = baseDate.toISOString().split('T')[0]
 
   return newStorageExpirationDate
