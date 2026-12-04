@@ -1,4 +1,5 @@
 import { ExactEvmScheme } from '@x402/evm/exact/client'
+import { ExactSvmScheme } from '@x402/svm/exact/client'
 import { wrapFetchWithPayment, x402Client } from '@x402/fetch'
 import type { Network } from '@x402/core/types'
 import { createWalletClient, http, publicActions } from 'viem'
@@ -12,38 +13,50 @@ import {
   StoreResult,
 } from './types'
 
+function createEvmSigner(privateKey: `0x${string}`, environment: Environment) {
+  const account = privateKeyToAccount(privateKey)
+  const walletClient = createWalletClient({
+    account,
+    chain: CHAINS[environment],
+    transport: http(),
+  }).extend(publicActions)
+
+  return {
+    address: account.address,
+    signTypedData: (args: Parameters<typeof walletClient.signTypedData>[0]) =>
+      walletClient.signTypedData(args),
+    readContract: walletClient.readContract,
+  }
+}
+
 export class AgentClient {
   private apiEndpoint: string
-  private network: string
+  private network: Network
   private fetchWithPay: ReturnType<typeof wrapFetchWithPayment>
 
-  constructor({ privateKey, environment, endpoint }: AgentClientOptions) {
+  constructor(options: AgentClientOptions) {
+    const { environment, endpoint } = options
     this.apiEndpoint = endpoint || ENDPOINTS[environment]
-    this.network = NETWORKS[environment]
 
-    const account = privateKeyToAccount(privateKey)
-    const walletClient = createWalletClient({
-      account,
-      chain: CHAINS[environment],
-      transport: http(),
-    }).extend(publicActions)
-
-    const signer = {
-      address: account.address,
-      signTypedData: (args: Parameters<typeof walletClient.signTypedData>[0]) =>
-        walletClient.signTypedData(args),
-      readContract: walletClient.readContract,
+    const x402 = new x402Client()
+    if (options.chain === 'solana') {
+      this.network = NETWORKS.solana[environment]
+      x402.register(
+        this.network,
+        new ExactSvmScheme(options.signer, { rpcUrl: options.rpcUrl }),
+      )
+    } else {
+      this.network = NETWORKS.base[environment]
+      x402.register(
+        this.network,
+        new ExactEvmScheme(createEvmSigner(options.privateKey, environment)),
+      )
     }
-
-    const x402 = new x402Client().register(
-      this.network as Network,
-      new ExactEvmScheme(signer),
-    )
     this.fetchWithPay = wrapFetchWithPayment(fetch, x402)
   }
 
   /**
-   * Store a file on IPFS. Payment in USDC on Base is handled automatically
+   * Store a file on IPFS. Payment in USDC on Base or Solana is handled automatically
    * via the x402 protocol — no wallet popups, no human in the loop.
    *
    * @example
