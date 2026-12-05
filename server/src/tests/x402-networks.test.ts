@@ -43,4 +43,18 @@ describe('getAgentPaymentNetworks', () => {
       [{ chain: 'sol', network: SOLANA_DEVNET, payTo: SOL_WALLET }],
     )
   })
+
+  it('rejects a Solana wallet that is not a base58 address', () => {
+    for (const wallet of [BASE_WALLET, 'not-an-address', ` ${SOL_WALLET}`])
+      expect(() =>
+        getAgentPaymentNetworks({ SOLANA_USDC_WALLET: wallet }),
+      ).toThrow('SOLANA_USDC_WALLET')
+  })
+
+  it('rejects a Base wallet that is not a 0x address', () => {
+    for (const wallet of [SOL_WALLET, '0x1234', `${BASE_WALLET} `])
+      expect(() =>
+        getAgentPaymentNetworks({ BASE_USDC_WALLET: wallet }),
+      ).toThrow('BASE_USDC_WALLET')
+  })
 })
