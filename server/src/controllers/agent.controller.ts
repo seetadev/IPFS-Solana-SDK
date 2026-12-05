@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import * as Sentry from '@sentry/node'
 import { eq } from 'drizzle-orm'
 import { Request, Response } from 'express'
@@ -8,6 +9,7 @@ import {
   chainFromNetwork,
   getPaymentNetwork,
   PENDING_TX_PREFIX,
+  UPLOAD_REF_HEADER,
 } from '../services/x402/settlement.service.js'
 import { computeCID } from '../utils/compute-cid.js'
 import { getAmountInUSD } from '../utils/constant.js'
@@ -92,7 +94,8 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
 
     const expiresAt = getExpiryDate(duration)
 
-    const transactionHash = `${PENDING_TX_PREFIX}${Date.now()}:${computedCID.slice(0, 12)}`
+    // unique per request, so settlement updates this row and no other
+    const transactionHash = `${PENDING_TX_PREFIX}${randomUUID()}`
 
     // USDC has 6 decimals. store amount in micro-USDC (same unit as USDC atomic units).
     // apply the same $0.000001 floor the x402 middleware uses.
@@ -143,6 +146,7 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     Sentry.setTag('operation', 'agent-upload')
     Sentry.setTag('payment_chain', paymentChain)
 
+    res.setHeader(UPLOAD_REF_HEADER, transactionHash)
     return res.status(200).json({
       cid: computedCID,
       expiresAt,

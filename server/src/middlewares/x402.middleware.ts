@@ -2,12 +2,11 @@ import { facilitator as cdpFacilitator } from '@coinbase/x402'
 import { HTTPFacilitatorClient, x402ResourceServer } from '@x402/core/server'
 import { ExactEvmScheme } from '@x402/evm/exact/server'
 import { paymentMiddleware } from '@x402/express'
-import { and, eq, like } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { db } from '../db/db.js'
 import { uploads } from '../db/schema.js'
 import {
   createSettlementRecorder,
-  PENDING_TX_PREFIX,
   type SettledUpload,
 } from '../services/x402/settlement.service.js'
 import { getAmountInUSD } from '../utils/constant.js'
@@ -19,22 +18,18 @@ const BASE_NETWORK = isMainnet ? 'eip155:8453' : 'eip155:84532'
 
 const payTo = process.env.BASE_USDC_WALLET
 
+/** Updates the one upload row holding this placeholder; returns the rows changed. */
 async function saveSettledUpload(settled: SettledUpload) {
-  await db
+  const rows = await db
     .update(uploads)
     .set({
       transactionHash: settled.transactionHash,
       paymentChain: settled.paymentChain,
       ...(settled.payer ? { depositKey: settled.payer } : {}),
     })
-    // only the agent's own pending row, never another user's upload of the same file
-    .where(
-      and(
-        eq(uploads.contentCid, settled.contentCid),
-        eq(uploads.depositKey, 'agent'),
-        like(uploads.transactionHash, `${PENDING_TX_PREFIX}%`),
-      ),
-    )
+    .where(eq(uploads.transactionHash, settled.uploadRef))
+    .returning({ id: uploads.id })
+  return rows.length
 }
 
 let agentPaymentMiddleware: ReturnType<typeof paymentMiddleware> | null = null
