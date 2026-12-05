@@ -169,7 +169,7 @@ export async function ensureConfigInitialized(): Promise<void> {
     // Set on-chain rate to 0 to disable validation
     // we should let the server calculate the actual cost dynamically based on:
     // - USD rate from database (3e-12 USD/byte/day)
-    // - Current SOL price from Pyth
+    // - Current SOL price from the price service
     // - File size and duration
     // We can't store fractional lamports on-chain, and the rate changes with SOL price,
     // so the on-chain program trusts the backend's calculation.
