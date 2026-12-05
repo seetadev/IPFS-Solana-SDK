@@ -147,3 +147,20 @@ export function createSettlementRecorder(
     await recordSettlement(context, update)
   }
 }
+
+/**
+ * onSettleFailure hook: the settle call itself failed (facilitator error or
+ * timeout), so onAfterSettle never ran. Logs only; returning nothing lets the
+ * library answer the client as it would without this hook.
+ */
+export async function reportSettlementError(context: {
+  error: unknown
+  transportContext?: unknown
+}) {
+  const { error } = context
+  logger.error('x402 settlement request failed', {
+    error: error instanceof Error ? error.message : String(error),
+    uploadRef: getUploadRef(context.transportContext),
+  })
+  Sentry.captureException(error)
+}

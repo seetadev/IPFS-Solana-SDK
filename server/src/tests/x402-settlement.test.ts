@@ -7,6 +7,7 @@ import {
   getUploadRef,
   PENDING_TX_PREFIX,
   recordSettlement,
+  reportSettlementError,
   type SettledUpload,
   toSettledUpload,
   UPLOAD_REF_HEADER,
@@ -166,5 +167,16 @@ describe('createSettlementRecorder', () => {
       })(context()),
     ).resolves.toBeUndefined()
     expect(saved).toHaveLength(1)
+  })
+})
+
+describe('reportSettlementError', () => {
+  it('logs without recovering, so the library still fails the request', async () => {
+    await expect(
+      reportSettlementError({
+        ...context(),
+        error: new Error('facilitator unreachable'),
+      }),
+    ).resolves.toBeUndefined()
   })
 })

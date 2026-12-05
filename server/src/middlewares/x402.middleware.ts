@@ -7,6 +7,7 @@ import { db } from '../db/db.js'
 import { uploads } from '../db/schema.js'
 import {
   createSettlementRecorder,
+  reportSettlementError,
   type SettledUpload,
 } from '../services/x402/settlement.service.js'
 import { getAmountInUSD } from '../utils/constant.js'
@@ -53,6 +54,7 @@ if (!payTo) {
     const x402Server = new x402ResourceServer(facilitator)
       .register(BASE_NETWORK, new ExactEvmScheme())
       .onAfterSettle(createSettlementRecorder(saveSettledUpload))
+      .onSettleFailure(reportSettlementError)
 
     agentPaymentMiddleware = paymentMiddleware(
       {
