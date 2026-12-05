@@ -99,6 +99,7 @@ export async function recordSettlement(
     transaction: result?.transaction,
     payer: result?.payer,
     network: result?.network,
+    uploadRef: getUploadRef(context.transportContext),
   }
   try {
     if (!result?.success) {
@@ -110,17 +111,16 @@ export async function recordSettlement(
     }
     const settled = toSettledUpload(context)
     if (!settled) {
-      reportUnrecorded('x402 payment settled but has no upload to record on', {
-        ...payment,
-        uploadRef: getUploadRef(context.transportContext),
-      })
+      reportUnrecorded(
+        'x402 payment settled but has no upload to record on',
+        payment,
+      )
       return 'unrecordable'
     }
     const rows = await update(settled)
     if (rows !== 1) {
       reportUnrecorded('x402 payment settled but did not update one upload', {
         ...payment,
-        uploadRef: settled.uploadRef,
         rows,
       })
       return 'unmatched'
@@ -146,4 +146,21 @@ export function createSettlementRecorder(
   return async (context: SettleResultContext) => {
     await recordSettlement(context, update)
   }
+}
+
+/**
+ * onSettleFailure hook: the settle call itself failed (facilitator error or
+ * timeout), so onAfterSettle never ran. Logs only; returning nothing lets the
+ * library answer the client as it would without this hook.
+ */
+export async function reportSettlementError(context: {
+  error: unknown
+  transportContext?: unknown
+}) {
+  const { error } = context
+  logger.error('x402 settlement request failed', {
+    error: error instanceof Error ? error.message : String(error),
+    uploadRef: getUploadRef(context.transportContext),
+  })
+  Sentry.captureException(error)
 }

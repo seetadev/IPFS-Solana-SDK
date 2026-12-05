@@ -12,6 +12,7 @@ import { db } from '../db/db.js'
 import { uploads } from '../db/schema.js'
 import {
   createSettlementRecorder,
+  reportSettlementError,
   type SettledUpload,
 } from '../services/x402/settlement.service.js'
 import { getAgentPaymentNetworks } from '../services/x402/networks.js'
@@ -59,7 +60,9 @@ if (paymentNetworks.length === 0) {
         network,
         chain === 'sol' ? new ExactSvmScheme() : new ExactEvmScheme(),
       )
-    x402Server.onAfterSettle(createSettlementRecorder(saveSettledUpload))
+    x402Server
+      .onAfterSettle(createSettlementRecorder(saveSettledUpload))
+      .onSettleFailure(reportSettlementError)
 
     const price = async (context: HTTPRequestContext) => {
       const sizeParam = context.adapter.getQueryParam?.('size')
