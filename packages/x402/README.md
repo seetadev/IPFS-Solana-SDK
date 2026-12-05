@@ -46,7 +46,7 @@ Pass `chain: 'solana'` and a `@solana/kit` signer instead of an EVM private key:
 npm install @solana/kit
 ```
 
-`@solana/kit` is a peer dependency, so your project and the x402 Solana scheme share one copy.
+You need `@solana/kit` in your own project to create the signer. Version 5 or later works.
 
 ```ts
 import { createKeyPairSignerFromBytes, getBase58Encoder } from '@solana/kit'
