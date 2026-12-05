@@ -42,6 +42,12 @@ The client handles the full x402 flow automatically: sends the request, receives
 
 Pass `chain: 'solana'` and a `@solana/kit` signer instead of an EVM private key:
 
+```bash
+npm install @solana/kit
+```
+
+`@solana/kit` is a peer dependency, so your project and the x402 Solana scheme share one copy.
+
 ```ts
 import { createKeyPairSignerFromBytes, getBase58Encoder } from '@solana/kit'
 import { createAgentClient } from '@toju.network/x402'
