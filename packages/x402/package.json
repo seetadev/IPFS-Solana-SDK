@@ -45,17 +45,14 @@
   "author": "toju.network",
   "packageManager": "pnpm@10.11.0",
   "dependencies": {
-    "@x402/core": "^2.8.0",
-    "@x402/evm": "^2.8.0",
-    "@x402/fetch": "^2.8.0",
-    "@x402/svm": "^2.8.0",
+    "@solana/kit": "^5.5.1",
+    "@x402/core": ">=2.8.0 <2.29.0",
+    "@x402/evm": ">=2.8.0 <2.29.0",
+    "@x402/fetch": ">=2.8.0 <2.29.0",
+    "@x402/svm": ">=2.8.0 <2.29.0",
     "viem": "~2.45.3"
   },
-  "peerDependencies": {
-    "@solana/kit": ">=5.1.0"
-  },
   "devDependencies": {
-    "@solana/kit": "^5.5.1",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3"
   }
