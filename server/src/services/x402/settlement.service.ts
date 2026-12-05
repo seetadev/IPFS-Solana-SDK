@@ -99,6 +99,7 @@ export async function recordSettlement(
     transaction: result?.transaction,
     payer: result?.payer,
     network: result?.network,
+    uploadRef: getUploadRef(context.transportContext),
   }
   try {
     if (!result?.success) {
@@ -110,17 +111,16 @@ export async function recordSettlement(
     }
     const settled = toSettledUpload(context)
     if (!settled) {
-      reportUnrecorded('x402 payment settled but has no upload to record on', {
-        ...payment,
-        uploadRef: getUploadRef(context.transportContext),
-      })
+      reportUnrecorded(
+        'x402 payment settled but has no upload to record on',
+        payment,
+      )
       return 'unrecordable'
     }
     const rows = await update(settled)
     if (rows !== 1) {
       reportUnrecorded('x402 payment settled but did not update one upload', {
         ...payment,
-        uploadRef: settled.uploadRef,
         rows,
       })
       return 'unmatched'
