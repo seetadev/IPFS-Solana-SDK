@@ -46,7 +46,7 @@ Pass `chain: 'solana'` and a `@solana/kit` signer instead of an EVM private key:
 npm install @solana/kit
 ```
 
-You need `@solana/kit` in your own project to create the signer. Versions 5 and 8 have been checked.
+You need `@solana/kit` in your own project to create the signer. This package uses version 8; signers created with versions 5 and 8 have been checked.
 
 ```ts
 import { createKeyPairSignerFromBytes, getBase58Encoder } from '@solana/kit'
