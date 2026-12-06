@@ -182,6 +182,18 @@ impl Env {
             data: toju::instruction::UpdateRate { new_rate }.data(),
         }
     }
+
+    fn update_min_duration_ix(&self, admin: &Pubkey, new_min_duration: u32) -> Instruction {
+        Instruction {
+            program_id: toju::ID,
+            accounts: toju::accounts::UpdateConfig {
+                config: config_pda(),
+                admin: *admin,
+            }
+            .to_account_metas(None),
+            data: toju::instruction::UpdateMinDuration { new_min_duration }.data(),
+        }
+    }
 }
 
 /// Asserts the transaction failed with the given custom program error.
@@ -340,4 +352,51 @@ fn only_admin_updates_rate() {
     env.send(ix, &admin).unwrap();
     let config: toju::Config = env.account(&config_pda());
     assert_eq!(config.rate_per_byte_per_day, 5);
+}
+
+#[test]
+fn deposit_and_extend_charge_size_times_days_times_rate() {
+    // every other test runs at RATE = 1, where a dropped rate factor goes unnoticed
+    let mut env = Env::new();
+    let admin = env.admin.insecure_clone();
+    let ix = env.update_rate_ix(&admin.pubkey(), 3);
+    env.send(ix, &admin).unwrap();
+    let user = env.user();
+    let key = user.pubkey();
+
+    let ix = env.deposit_ix(&key, CID, 1_000, MIN_DAYS, 1_000 * MIN_DAYS as u64 * 3 - 1);
+    assert_err(env.send(ix, &user), INSUFFICIENT_DEPOSIT);
+    let ix = env.deposit_ix(&key, CID, 1_000, MIN_DAYS, 1_000 * MIN_DAYS as u64 * 3);
+    env.send(ix, &user).unwrap();
+
+    let ix = env.extend_ix(&key, CID, 7, 1_000 * 7 * 3 - 1);
+    assert_err(env.send(ix, &user), INSUFFICIENT_DEPOSIT);
+    let ix = env.extend_ix(&key, CID, 7, 1_000 * 7 * 3);
+    env.send(ix, &user).unwrap();
+
+    let deposit: toju::Deposit = env.account(&deposit_pda(&key, CID));
+    assert_eq!(deposit.deposit_amount, 1_000 * (MIN_DAYS as u64 + 7) * 3);
+}
+
+#[test]
+fn only_admin_updates_min_duration_and_deposits_follow_it() {
+    let mut env = Env::new();
+    let user = env.user();
+    let key = user.pubkey();
+
+    let ix = env.update_min_duration_ix(&key, 7);
+    assert_err(env.send(ix, &user), UNAUTHORIZED_ADMIN);
+    let ix = env.deposit_ix(&key, CID, 1_000, 7, 7_000);
+    assert_err(env.send(ix, &user), DURATION_TOO_SHORT);
+
+    let admin = env.admin.insecure_clone();
+    let ix = env.update_min_duration_ix(&admin.pubkey(), 7);
+    env.send(ix, &admin).unwrap();
+    let config: toju::Config = env.account(&config_pda());
+    assert_eq!(config.min_duration_days, 7);
+
+    let ix = env.deposit_ix(&key, CID, 1_000, 6, 6_000);
+    assert_err(env.send(ix, &user), DURATION_TOO_SHORT);
+    let ix = env.deposit_ix(&key, CID, 1_000, 7, 7_000);
+    env.send(ix, &user).unwrap();
 }
