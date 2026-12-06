@@ -58,10 +58,11 @@ impl Env {
     /// Loads the program and initializes the config with RATE and MIN_DAYS.
     fn new() -> Self {
         let mut svm = LiteSVM::new();
-        let _ = svm.add_program(
+        svm.add_program(
             toju::ID,
             include_bytes!("../../../target/deploy/toju.so"),
-        );
+        )
+        .expect("load target/deploy/toju.so; run cargo build-sbf first");
         let admin = Keypair::new();
         svm.airdrop(&admin.pubkey(), 100 * SOL).unwrap();
         let wallet = Pubkey::new_unique();
