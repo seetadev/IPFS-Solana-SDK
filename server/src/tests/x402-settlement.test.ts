@@ -173,8 +173,14 @@ describe('createSettlementRecorder', () => {
 describe('reportSettlementError', () => {
   it('logs without recovering, so the library still fails the request', async () => {
     await expect(
+      // the library passes only these three fields to a failure hook
       reportSettlementError({
-        ...context(),
+        paymentPayload: {
+          payload: { authorization: { from: '0xpayer' } },
+        } as unknown as SettleResultContext['paymentPayload'],
+        requirements: {
+          network: BASE_SEPOLIA,
+        } as unknown as SettleResultContext['requirements'],
         error: new Error('facilitator unreachable'),
       }),
     ).resolves.toBeUndefined()

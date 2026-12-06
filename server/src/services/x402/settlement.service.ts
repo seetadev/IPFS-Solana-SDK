@@ -1,6 +1,9 @@
 import * as Sentry from '@sentry/node'
 import { decodePaymentSignatureHeader } from '@x402/core/http'
-import type { SettleResultContext } from '@x402/core/server'
+import type {
+  SettleFailureContext,
+  SettleResultContext,
+} from '@x402/core/server'
 import { logger } from '../../utils/logger.js'
 
 /** Prefix of the placeholder transaction hash an agent upload gets until settlement. */
@@ -150,17 +153,23 @@ export function createSettlementRecorder(
 
 /**
  * onSettleFailure hook: the settle call itself failed (facilitator error or
- * timeout), so onAfterSettle never ran. Logs only; returning nothing lets the
- * library answer the client as it would without this hook.
+ * timeout), so onAfterSettle never ran. The library passes only the payment
+ * payload and requirements here, not the response, so there is no upload ref
+ * to log. Logs only; returning nothing lets the library answer the client as
+ * it would without this hook.
  */
-export async function reportSettlementError(context: {
-  error: unknown
-  transportContext?: unknown
-}) {
-  const { error } = context
+export async function reportSettlementError(context: SettleFailureContext) {
+  const { error, requirements, paymentPayload } = context
+  // EVM payloads carry the payer in the signed authorization
+  const authorization = (
+    paymentPayload?.payload as { authorization?: { from?: string } } | undefined
+  )?.authorization
   logger.error('x402 settlement request failed', {
     error: error instanceof Error ? error.message : String(error),
-    uploadRef: getUploadRef(context.transportContext),
+    network: requirements?.network,
+    payTo: requirements?.payTo,
+    amount: requirements?.amount,
+    payer: authorization?.from,
   })
   Sentry.captureException(error)
 }
