@@ -39,7 +39,6 @@
     "@coral-xyz/anchor": "^0.31.1",
     "@logtail/node": "^0.5.8",
     "@neondatabase/serverless": "^1.0.2",
-    "@pythnetwork/hermes-client": "^2.1.0",
     "@sentry/node": "^10.46.0",
     "@sentry/profiling-node": "^10.46.0",
     "@solana/web3.js": "^1.98.4",
