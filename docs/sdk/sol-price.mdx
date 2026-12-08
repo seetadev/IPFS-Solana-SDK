@@ -5,7 +5,7 @@ description: "Get real-time SOL/USD exchange rate"
 
 ## Overview
 
-The `getSolPrice()` method fetches the current SOL/USD exchange rate from Pyth Network's Hermes API. This is useful for displaying storage costs in fiat currency or showing wallet balances in USD.
+The `getSolPrice()` method fetches the current SOL/USD exchange rate from the toju API, which reads it from public market APIs. This is useful for displaying storage costs in fiat currency or showing wallet balances in USD.
 
 ## Basic Usage
 
@@ -195,10 +195,14 @@ function PriceDisplay() {
 
 ## Data Source
 
-The price is fetched from **Pyth Network's Hermes API**, which provides high-frequency, tamper-proof price feeds for cryptocurrencies.
+The server reads the price from public market APIs and uses the first one that answers:
 
-- **Feed ID**: `0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d`
-- **Update Frequency**: Real-time (sub-second)
+1. **CoinGecko** (SOL/USD)
+2. **Binance** (SOL/USDT)
+3. **Jupiter** (SOL/USD)
+
+- **Timeout**: 5 seconds per source
+- **Cache**: 60 seconds on the server
 
 ## Related Methods
 
