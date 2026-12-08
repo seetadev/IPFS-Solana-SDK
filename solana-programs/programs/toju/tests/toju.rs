@@ -31,6 +31,10 @@ const ARITHMETIC_OVERFLOW: u32 = 6006;
 const INSUFFICIENT_ESCROW_FUNDS: u32 = 6007;
 const INVALID_CID: u32 = 6008;
 const INVALID_WITHDRAWAL_WALLET: u32 = 6010;
+// errors raised outside the program's own enum
+const ACCOUNT_ALREADY_IN_USE: u32 = 0; // system program, from Anchor's `init`
+const CONSTRAINT_SEEDS: u32 = 2006; // Anchor
+const ACCOUNT_NOT_INITIALIZED: u32 = 3012; // Anchor
 
 fn pda(seeds: &[&[u8]]) -> Pubkey {
     Pubkey::find_program_address(seeds, &toju::ID).0
@@ -260,7 +264,7 @@ fn create_deposit_twice_for_same_cid_fails() {
     let user = env.user();
     let ix = env.deposit_ix(&user.pubkey(), CID, 1_000, MIN_DAYS, 30_000);
     env.send(ix.clone(), &user).unwrap();
-    assert!(env.send(ix, &user).is_err());
+    assert_err(env.send(ix, &user), ACCOUNT_ALREADY_IN_USE);
 }
 
 #[test]
@@ -303,7 +307,12 @@ fn extend_storage_by_another_wallet_fails() {
 
     // the deposit PDA is seeded by the signer, so another wallet has no deposit to extend
     let ix = env.extend_ix(&other.pubkey(), CID, 7, 7_000);
-    assert!(env.send(ix, &other).is_err());
+    assert_err(env.send(ix, &other), ACCOUNT_NOT_INITIALIZED);
+
+    // passing the owner's deposit while signing as another wallet fails the seeds check
+    let mut ix = env.extend_ix(&other.pubkey(), CID, 7, 7_000);
+    ix.accounts[0].pubkey = deposit_pda(&owner.pubkey(), CID);
+    assert_err(env.send(ix, &other), CONSTRAINT_SEEDS);
 }
 
 #[test]
