@@ -137,7 +137,7 @@ Renewal keeps the same CID — existing links stay valid.
 
 ## SOL price
 
-Get real-time SOL/USD price (via Pyth Network):
+Get the current SOL/USD price:
 
 ```ts
 const price = await client.getSolPrice();
