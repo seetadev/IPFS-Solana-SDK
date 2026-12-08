@@ -31,6 +31,7 @@ const ARITHMETIC_OVERFLOW: u32 = 6006;
 const INSUFFICIENT_ESCROW_FUNDS: u32 = 6007;
 const INVALID_CID: u32 = 6008;
 const INVALID_WITHDRAWAL_WALLET: u32 = 6010;
+const CID_TOO_LONG: u32 = 6011;
 // errors raised outside the program's own enum
 const ACCOUNT_ALREADY_IN_USE: u32 = 0; // system program, from Anchor's `init`
 const CONSTRAINT_SEEDS: u32 = 2006; // Anchor
@@ -313,6 +314,22 @@ fn extend_storage_by_another_wallet_fails() {
     let mut ix = env.extend_ix(&other.pubkey(), CID, 7, 7_000);
     ix.accounts[0].pubkey = deposit_pda(&owner.pubkey(), CID);
     assert_err(env.send(ix, &other), CONSTRAINT_SEEDS);
+}
+
+#[test]
+fn create_deposit_rejects_a_cid_longer_than_200_characters() {
+    // a valid CIDv1 written in base2 (multibase prefix '0'): 1 + 36 * 8 = 289 characters
+    let mut bytes = vec![0x01, 0x55, 0x12, 0x20];
+    bytes.extend([7u8; 32]);
+    let long_cid: String = std::iter::once("0".to_string())
+        .chain(bytes.iter().map(|b| format!("{b:08b}")))
+        .collect();
+    assert_eq!(long_cid.len(), 289);
+
+    let mut env = Env::new();
+    let user = env.user();
+    let ix = env.deposit_ix(&user.pubkey(), &long_cid, 1_000, MIN_DAYS, 30_000);
+    assert_err(env.send(ix, &user), CID_TOO_LONG);
 }
 
 #[test]
