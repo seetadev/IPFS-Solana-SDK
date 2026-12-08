@@ -39,7 +39,7 @@ jobs:
           echo "${{ runner.temp }}/solana-release/bin" >> "$GITHUB_PATH"
 
       - name: Build program
-        run: cargo build-sbf
+        run: cargo build-sbf -- --locked
 
       - name: Run LiteSVM tests
-        run: cargo test --test toju
+        run: cargo test --locked --test toju
