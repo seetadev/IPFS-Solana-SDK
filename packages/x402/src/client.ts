@@ -29,12 +29,43 @@ function createEvmSigner(privateKey: `0x${string}`, environment: Environment) {
   }
 }
 
+/**
+ * Rejects options that only type-checking would catch, so JavaScript callers
+ * get a clear error instead of a failure deep inside viem or the Solana scheme.
+ */
+function assertValidOptions(options: AgentClientOptions) {
+  const { environment, chain, privateKey, signer } = options as {
+    environment?: unknown
+    chain?: unknown
+    privateKey?: unknown
+    signer?: unknown
+  }
+  if (environment !== 'mainnet' && environment !== 'sepolia')
+    throw new Error(
+      `environment must be 'mainnet' or 'sepolia', got ${JSON.stringify(environment)}`,
+    )
+  if (chain === 'solana') {
+    if (!signer)
+      throw new Error(
+        "chain 'solana' needs a signer (a @solana/kit TransactionSigner)",
+      )
+  } else if (chain === undefined || chain === 'base') {
+    if (typeof privateKey !== 'string' || !privateKey.startsWith('0x'))
+      throw new Error("chain 'base' needs a 0x-prefixed privateKey")
+  } else {
+    throw new Error(
+      `chain must be 'base' or 'solana', got ${JSON.stringify(chain)}`,
+    )
+  }
+}
+
 export class AgentClient {
   private apiEndpoint: string
   private network: Network
   private fetchWithPay: ReturnType<typeof wrapFetchWithPayment>
 
   constructor(options: AgentClientOptions) {
+    assertValidOptions(options)
     const { environment, endpoint } = options
     this.apiEndpoint = endpoint || ENDPOINTS[environment]
 
