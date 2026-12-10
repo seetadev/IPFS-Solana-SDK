@@ -93,7 +93,7 @@ const result = await client.renewStorageDuration({
 
 ### Response
 
-Unlike `createDeposit`, `renewStorageDuration` throws when the renewal request, signing or transaction fails. On success it resolves to:
+Unlike `createDeposit`, `renewStorageDuration` throws when the renewal request, signing or sending the transaction fails. It does not check whether the confirmed transaction succeeded, and if the server cannot record the renewal it logs an error and still resolves with `success: true`. On success it resolves to:
 
 <ResponseField name="success" type="boolean">
   `true`
