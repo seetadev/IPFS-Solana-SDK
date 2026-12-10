@@ -71,6 +71,17 @@ You can also pass a custom API endpoint and RPC URL:
 const client = useUpload(Environment.mainnet, 'https://api.toju.network', 'https://your-rpc.com');
 ```
 
+### RPC and API per environment
+
+| `Environment` | Solana RPC | toju API |
+| --- | --- | --- |
+| `mainnet` | `https://api.mainnet-beta.solana.com` | `https://api.toju.network` |
+| `testnet` | `https://api.testnet.solana.com` | `https://staging-api.toju.network` |
+| `devnet` | `https://api.devnet.solana.com` | `https://staging-api.toju.network` |
+| `local` | `http://127.0.0.1:8899` (local validator) | `http://localhost:5040` |
+
+The API comes from `endpoint` if you pass it, otherwise from `environment`. A custom `rpcUrl` changes only the RPC, not the API. Staging runs on Solana testnet, so `devnet` currently also points at staging, which will not see devnet transactions. Use `testnet` with staging.
+
 ## Estimate cost
 
 Check the cost before uploading:
