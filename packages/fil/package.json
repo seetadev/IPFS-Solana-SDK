@@ -1,7 +1,7 @@
 {
   "name": "@toju.network/fil",
   "version": "1.0.0",
-  "description": "Pay for storage with USDFC on IPFS using Storacha's Hot storage network.",
+  "description": "Pay with USDFC on Filecoin to store files on IPFS, pinned via Pinata.",
   "license": "Apache-2.0",
   "type": "module",
   "module": "./dist/index.js",
@@ -38,7 +38,7 @@
   },
   "keywords": [
     "usdfc",
-    "storacha",
+    "pinata",
     "typescript",
     "web3",
     "ipfs",
