@@ -1,6 +1,6 @@
 ## @toju.network/sol
 
-Pay for decentralized storage on IPFS via Storacha with SOL. No credit cards, no subscriptions.
+Pay for decentralized storage on IPFS with SOL. No credit cards, no subscriptions.
 
 **Features:**
 
@@ -12,7 +12,7 @@ Pay for decentralized storage on IPFS via Storacha with SOL. No credit cards, no
 - Storage renewal — extend duration for existing uploads
 - Automatic cleanup of expired files
 
-**Looking for USDFC/Filecoin payments?** See [@toju.network/fil](https://npmx.dev/package/@toju.network/fil).
+**Looking for USDFC/Filecoin payments?** See [@toju.network/fil](https://www.npmjs.com/package/@toju.network/fil).
 
 ## Install
 
@@ -20,21 +20,25 @@ Pay for decentralized storage on IPFS via Storacha with SOL. No credit cards, no
 pnpm add @toju.network/sol
 ```
 
-You'll also need a Solana wallet adapter. We recommend [@solana/wallet-adapter-react](https://www.npmx.dev/package/@solana/wallet-adapter-react).
+You'll also need a Solana wallet adapter. We recommend [@solana/wallet-adapter-react](https://www.npmjs.com/package/@solana/wallet-adapter-react).
 
 ## Quick start
 
 ```tsx
+import { useState } from 'react';
 import { useUpload, Environment } from '@toju.network/sol';
 import { useWallet } from '@solana/wallet-adapter-react';
+
+const client = useUpload(Environment.testnet);
 
 const UploadComponent = () => {
   const [files, setFiles] = useState<File[]>([]);
   const [duration, setDuration] = useState(30);
-  const client = useUpload(Environment.testnet);
   const { publicKey, signTransaction } = useWallet();
 
   const handleUpload = async () => {
+    if (!publicKey || !signTransaction) return;
+
     const result = await client.createDeposit({
       file: files,
       durationDays: duration,
@@ -49,23 +53,27 @@ const UploadComponent = () => {
       console.log('Uploaded:', result.cid);
       console.log('Transaction:', result.signature);
       console.log('IPFS URL:', result.url);
+    } else {
+      console.error(result.error);
     }
   };
 
-  return <>// your markup</>;
+  return <>{/* your markup */}</>;
 };
 ```
+
+`useUpload` is a plain factory, not a React hook. It returns a new `Client` on every call, so create it once (for example at module level) and reuse it. `new Client({ environment })` does the same thing.
 
 ## Environments
 
 ```ts
 import { Environment } from '@toju.network/sol';
 
-const client = useUpload(Environment.testnet);  // Solana Devnet
+const client = useUpload(Environment.testnet);  // Solana testnet
 const client = useUpload(Environment.mainnet);  // Solana Mainnet
 ```
 
-You can also pass a custom API endpoint and RPC URL:
+You can also pass a custom API endpoint and RPC URL (arguments: `environment`, `endpoint`, `rpcUrl`):
 
 ```ts
 const client = useUpload(Environment.mainnet, 'https://api.toju.network', 'https://your-rpc.com');
@@ -73,14 +81,17 @@ const client = useUpload(Environment.mainnet, 'https://api.toju.network', 'https
 
 ## Estimate cost
 
-Check the cost before uploading:
+Check the cost before uploading. The second argument is the duration in **seconds**:
 
 ```ts
-const estimate = await client.estimateStorageCost(files, 30);
+const estimate = await client.estimateStorageCost(files, 30 * 86400); // 30 days
 
-console.log(`Cost: ${estimate.costInSOL} SOL ($${estimate.costInUSD})`);
-console.log(`Size: ${estimate.totalSizeInMB} MB`);
+console.log(`Cost: ${estimate.sol} SOL (${estimate.lamports} lamports)`);
 ```
+
+It returns `{ sol, lamports }`. Use `getSolPrice()` if you want a USD figure.
+
+**Note:** `estimateStorageCost` in this package takes seconds, while `@toju.network/fil` and `@toju.network/x402` take days. `createDeposit({ durationDays })` and the renewal methods take days.
 
 ## Upload files
 
@@ -97,34 +108,39 @@ const result = await client.createDeposit({
 });
 ```
 
+`createDeposit` does not throw when the upload or transaction fails. It returns `{ success: false, error }`, so always check `result.success`.
+
 **Tip:** Check if the user's wallet balance covers the estimated cost before calling `createDeposit`.
 
 ## Upload history
 
 ```ts
-const history = await client.getUserUploadHistory(publicKey.toString(), page, limit);
+const history = await client.getUserUploadHistory(publicKey.toString(), 1, 20); // page, limit
 
-console.log(history.userHistory);  // array of uploads
-console.log(history.totalFiles);
-console.log(history.totalStorage);
+console.log(history.data);       // array of uploads (can be null)
+console.log(history.total);      // total number of uploads
+console.log(history.totalPages);
+console.log(history.next);       // URL of the next page, or null
 ```
 
-Each upload includes: file name, size, type, CID, expiration date, deletion status (`active` | `warned` | `deleted`), transaction hash, and IPFS gateway URL.
+The response is `{ data, total, page, pageSize, totalPages, next, prev, userAddress }`. Each upload includes: file name, size, type, CID (`contentCid`), expiration date (`expiresAt`), deletion status (`active` | `warned` | `deleted`) and transaction hash.
 
 ## Storage renewal
 
 Extend storage before it expires:
 
 ```ts
-// get a quote
+// get a quote (30 additional days)
 const quote = await client.getStorageRenewalCost(cid, 30);
-console.log(`Cost: ${quote.costInSOL} SOL`);
-console.log(`New expiration: ${quote.newExpirationDate}`);
+if (quote) {
+  console.log(`Cost: ${quote.costInSOL} SOL`);
+  console.log(`New expiration: ${quote.newExpirationDate}`);
+}
 
-// renew
+// renew (duration is in days)
 const result = await client.renewStorageDuration({
   cid,
-  additionalDays: 30,
+  duration: 30,
   payer: publicKey,
   signTransaction: async (tx) => {
     const signed = await signTransaction(tx);
@@ -132,6 +148,8 @@ const result = await client.renewStorageDuration({
   },
 });
 ```
+
+`getStorageRenewalCost` returns `null` if the quote request fails. `renewStorageDuration` throws on failure.
 
 Renewal keeps the same CID — existing links stay valid.
 
@@ -146,7 +164,7 @@ console.log(`SOL: $${price}`);
 
 ## Vite setup
 
-If you hit `ReferenceError: process is not defined`, add the node polyfills plugin:
+The SDK currently needs browser polyfills for `Buffer` and `process`. If you hit `ReferenceError: process is not defined` or `Buffer is not defined`, add the node polyfills plugin:
 
 ```ts
 // vite.config.ts
@@ -169,7 +187,7 @@ export default defineConfig({
 - [Documentation](https://docs.toju.network)
 - [SDK Reference](https://docs.toju.network/sdk/overview)
 - [Pricing](https://docs.toju.network/pricing)
-- [GitHub](https://github.com/tojunetwork/afara)
+- [GitHub](https://github.com/seetadev/IPFS-Solana-SDK)
 
 ## Contributing
 
