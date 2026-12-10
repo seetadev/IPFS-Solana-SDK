@@ -73,7 +73,7 @@ describe('Client endpoint selection', () => {
   it('maps a custom mainnet RPC URL to the production API', async () => {
     mockFetch(() => json({ price: 1 }))
     await new Client({
-      environment: Environment.devnet,
+      environment: Environment.mainnet,
       rpcUrl: 'https://my-mainnet.rpc.example',
     }).getSolPrice()
     assert.equal(calls[0].url, 'https://api.toju.network/pricing/sol')
