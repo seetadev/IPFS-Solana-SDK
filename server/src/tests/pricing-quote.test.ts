@@ -178,6 +178,22 @@ describe('GET /pricing/quote', () => {
     expect(res.statusCode).toBe(400)
   })
 
+  it.each([
+    [{ size: '1000', duration: '0' }, 'duration'],
+    [{ size: '1000', duration: '-5' }, 'duration'],
+    [{ size: '1000' }, 'duration'],
+    [{ size: '0', duration: '30' }, 'size'],
+    [{ duration: '30' }, 'size'],
+  ])('returns 400 for an agent quote with a bad %o', async (query, field) => {
+    for (const chain of ['base', 'solana']) {
+      const res = await callQuote({ ...query, chain })
+      expect(res.statusCode).toBe(400)
+      expect(res.body).toMatchObject({
+        message: expect.stringContaining(`"${field}"`),
+      })
+    }
+  })
+
   it('returns the agent price in USD for chain=base', async () => {
     const res = await callQuote({
       size: '1000000',

@@ -22,6 +22,24 @@ export const GetQuoteForFileUpload = async (req: Request, res: Response) => {
         message: 'chain must be one of: sol, fil, base, solana',
       })
 
+    // the agent chains are priced without the deposit minimum, so a bad size
+    // or duration would otherwise come back as a 0 or NaN price; reject it
+    // the same way POST /upload/agent does
+    if (chain === 'base' || chain === 'solana') {
+      if (Number.isNaN(size) || size <= 0)
+        return res.status(400).json({
+          quoteObject: null,
+          success: false,
+          message: '"size" must be a positive number of bytes',
+        })
+      if (Number.isNaN(duration) || duration <= 0)
+        return res.status(400).json({
+          quoteObject: null,
+          success: false,
+          message: '"duration" must be a positive number of days',
+        })
+    }
+
     const QuoteObject: QuoteOutput = await getQuoteForFileUpload({
       durationInUnits: duration,
       sizeInBytes: size,
