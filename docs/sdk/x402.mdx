@@ -20,7 +20,7 @@ The flow under the hood:
     SDK signs an EIP-3009 authorization (no on-chain transaction yet)
   </Step>
   <Step title="Retry with payment">
-    SDK retries the request with the signed `X-PAYMENT` header attached
+    SDK retries the request with the signed payment header attached
   </Step>
   <Step title="Facilitator settles">
     Coinbase's public facilitator verifies and settles the USDC transfer on Base
@@ -69,13 +69,17 @@ const client = createAgentClient(options)
   EVM private key for the agent's wallet. Must hold USDC on Base to pay for storage.
 </ParamField>
 
-<ParamField path="environment" type="'mainnet'" required>
-  Target environment. Use `'mainnet'` for Base Mainnet with real USDC.
+<ParamField path="environment" type="'mainnet' | 'sepolia'" required>
+  Target environment. `'mainnet'` uses Base Mainnet with real USDC. `'sepolia'` uses Base Sepolia with test USDC.
+</ParamField>
+
+<ParamField path="endpoint" type="string">
+  Optional override for the toju API endpoint. You will rarely need this.
 </ParamField>
 
 ## estimateStorageCost
 
-Check the cost before uploading.
+Check the cost before uploading. The duration is in **days** (unlike `@toju.network/sol`, which takes seconds).
 
 ```ts
 const estimate = await client.estimateStorageCost(
@@ -127,6 +131,8 @@ const result = await client.store(file, { durationDays: 30 })
 
 ### Response
 
+`store` throws if the upload or payment fails (any non-2xx response).
+
 <ResponseField name="cid" type="string">
   IPFS content identifier for the uploaded file (e.g. `bafybei...`)
 </ResponseField>
@@ -150,6 +156,7 @@ USDC uses 6 decimal places on all EVM chains (Circle standard). The SDK and serv
 | Network | USDC Contract |
 |---|---|
 | Base Mainnet | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
+| Base Sepolia | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
 
 <Info>
   Your agent wallet needs enough USDC to cover the storage cost, plus a small amount of ETH on Base for gas. Gas fees on Base are typically under $0.001 per transaction.

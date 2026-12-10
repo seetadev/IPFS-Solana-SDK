@@ -28,8 +28,8 @@ Before you begin, ensure you have the following installed:
 ## Clone Repository
 
 ```bash
-git clone https://github.com/tojunetwork/afara.git
-cd Storacha-Solana-SDK
+git clone https://github.com/seetadev/IPFS-Solana-SDK.git
+cd IPFS-Solana-SDK
 pnpm install
 ```
 
@@ -71,7 +71,7 @@ cp .env.example .env
 Edit `.env` and fill in:
 - Resend API key ([get one here](https://resend.com))
 - Database credentials
-- Storacha keys
+- Pinata credentials (`PINATA_JWT`, `PINATA_GATEWAY`)
 - Admin keypair from script output
 
 ## Start Development Servers
@@ -89,7 +89,7 @@ pnpm dev
 ```
 
 ```bash SDK
-cd sdk
+cd packages/sol
 pnpm build
 ```
 

@@ -51,8 +51,10 @@ Renewal prevents data loss by extending the expiration date.
 Renewal costs are calculated similarly to initial uploads:
 
 ```
-Renewal Cost (SOL) = (File Size in MB × Additional Days × Base Rate) + Transaction Fee
+Renewal Cost (USD) = File Size in bytes × Additional Days × Rate per byte per day
 ```
+
+For SOL the USD cost is converted to lamports at the current SOL/USD price. Network transaction fees are paid separately.
 
 The cost is **proportional** to:
 - How large the file is
@@ -212,21 +214,23 @@ Other limitations:
 Quick example of renewing storage programmatically:
 
 ```typescript
-import { useDeposit } from '@toju.network/sol';
+import { useUpload, Environment } from '@toju.network/sol';
 
-const client = useDeposit('testnet');
+const client = useUpload(Environment.testnet);
 
-// Get renewal cost quote
+// Get renewal cost quote (returns null if the request fails)
 const quote = await client.getStorageRenewalCost(cid, 30); // 30 additional days
 
-console.log(`Current expiration: ${quote.currentExpirationDate}`);
-console.log(`New expiration: ${quote.newExpirationDate}`);
-console.log(`Cost: ${quote.costInSOL} SOL`);
+if (quote) {
+  console.log(`Current expiration: ${quote.currentExpirationDate}`);
+  console.log(`New expiration: ${quote.newExpirationDate}`);
+  console.log(`Cost: ${quote.costInSOL} SOL`);
+}
 
-// Proceed with renewal
+// Proceed with renewal (duration is in days; throws on failure)
 const result = await client.renewStorageDuration({
   cid,
-  additionalDays: 30,
+  duration: 30,
   payer: publicKey,
   signTransaction
 });

@@ -43,13 +43,13 @@ We implement a pay-as-you-go model for decentralized storage using blockchain pa
 Storage costs are calculated using this formula:
 
 ```
-Cost (SOL) = (File Size in MB × Duration in Days × Base Rate) + Transaction Fee
+Cost (USD) = File Size in bytes × Duration in Days × Rate per byte per day
 ```
 
-The base rate is dynamically calculated to cover IPFS storage costs while keeping prices competitive.
+For SOL payments the USD cost is converted to lamports at the current SOL/USD price. USDFC and USDC are 1:1 with USD. Network transaction fees are paid separately by your wallet. See [Pricing](/pricing) for the current rate.
 
 <Info>
-  You can estimate costs before uploading using the `estimateStorageCost` SDK method.
+  You can estimate costs before uploading using the `estimateStorageCost` SDK method. In `@toju.network/sol` its duration argument is in seconds; in `@toju.network/fil` and `@toju.network/x402` it is in days.
 </Info>
 
 ## Payment Flow
@@ -104,13 +104,14 @@ Every payment is recorded both:
 
 ## Supported Payment Chains
 
-We currently support two payment methods:
+We currently support three payment methods:
 
 - **SOL (Solana)**: Payments via our Solana smart contract with on-chain deposit verification
 - **USDFC (Filecoin)**: Direct stablecoin transfers on Filecoin (1:1 with USD)
 
+- **USDC (Base)**: Payments by AI agents through the x402 protocol, see [Agent Payments](/sdk/x402)
+
 Coming soon:
-- **Base (ETH)**: Ethereum L2 payments for lower gas fees
 - **Additional chains**: Based on community demand
 
 <Note>
