@@ -1,0 +1,48 @@
+name: SDK
+
+on:
+  pull_request:
+    paths:
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/sdk.yml'
+  push:
+    branches: [main, dev]
+    paths:
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/sdk.yml'
+
+jobs:
+  sdk:
+    name: ${{ matrix.pkg }} sdk - build, typecheck, test, pack
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg: [sol, fil, x402]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+          cache-dependency-path: 'pnpm-lock.yaml'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm --filter @toju.network/${{ matrix.pkg }} build
+
+      - name: Type-check
+        run: pnpm --filter @toju.network/${{ matrix.pkg }} exec tsc --noEmit -p .
+
+      - name: Test
+        run: pnpm --filter @toju.network/${{ matrix.pkg }} test
+
+      - name: Pack
+        run: pnpm --filter @toju.network/${{ matrix.pkg }} pack --pack-destination /tmp
