@@ -30,8 +30,12 @@
   },
   "repository": {
     "type": "git",
-    "directory": "packages/sol",
-    "url": "git+https://github.com/tojunetwork/afara.git"
+    "url": "git+https://github.com/seetadev/IPFS-Solana-SDK.git",
+    "directory": "packages/sol"
+  },
+  "homepage": "https://github.com/seetadev/IPFS-Solana-SDK/tree/main/packages/sol#readme",
+  "bugs": {
+    "url": "https://github.com/seetadev/IPFS-Solana-SDK/issues"
   },
   "keywords": [
     "solana",

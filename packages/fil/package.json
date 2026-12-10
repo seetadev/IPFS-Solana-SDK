@@ -29,8 +29,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/tojunetwork/afara",
+    "url": "git+https://github.com/seetadev/IPFS-Solana-SDK.git",
     "directory": "packages/fil"
+  },
+  "homepage": "https://github.com/seetadev/IPFS-Solana-SDK/tree/main/packages/fil#readme",
+  "bugs": {
+    "url": "https://github.com/seetadev/IPFS-Solana-SDK/issues"
   },
   "keywords": [
     "usdfc",
