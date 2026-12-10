@@ -294,7 +294,7 @@ export default defineConfig({
 ```
 
 <Info>
-  The SDK currently needs browser polyfills for `Buffer` and `process`. This prevents `ReferenceError: process is not defined` and `Buffer is not defined`, and provides the Node.js polyfills Solana Web3.js needs in the browser.
+  Solana web3.js and its dependencies need Node polyfills in the browser. This prevents `ReferenceError: process is not defined` and `Buffer is not defined`.
 </Info>
 
 ## Next Steps

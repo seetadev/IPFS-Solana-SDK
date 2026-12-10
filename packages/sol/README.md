@@ -117,7 +117,7 @@ const result = await client.createDeposit({
 ```ts
 const history = await client.getUserUploadHistory(publicKey.toString(), 1, 20); // page, limit
 
-console.log(history.data);       // array of uploads (can be null)
+console.log(history.data);       // array of uploads
 console.log(history.total);      // total number of uploads
 console.log(history.totalPages);
 console.log(history.next);       // URL of the next page, or null
@@ -164,7 +164,7 @@ console.log(`SOL: $${price}`);
 
 ## Vite setup
 
-The SDK currently needs browser polyfills for `Buffer` and `process`. If you hit `ReferenceError: process is not defined` or `Buffer is not defined`, add the node polyfills plugin:
+Solana web3.js and its dependencies need Node polyfills in the browser. If you hit `ReferenceError: process is not defined` or `Buffer is not defined`, add the node polyfills plugin:
 
 ```ts
 // vite.config.ts
