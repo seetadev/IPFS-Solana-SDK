@@ -39,7 +39,8 @@
   ],
   "scripts": {
     "build": "tsup src/index.ts --format esm,cjs --minify --dts",
-    "dev": "pnpm build --watch"
+    "dev": "pnpm build --watch",
+    "test": "node --import tsx --test test/*.test.ts"
   },
   "author": "toju.network",
   "packageManager": "pnpm@10.11.0",
