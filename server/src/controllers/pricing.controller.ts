@@ -1,8 +1,8 @@
 import { Request, Response } from 'express'
 import { getSolPrice } from '../services/price/sol-price.service.js'
-import { PaymentChain, QuoteOutput } from '../types.js'
+import { QuoteOutput } from '../types.js'
 import { logger } from '../utils/logger.js'
-import { getQuoteForFileUpload } from '../utils/pricing.js'
+import { getQuoteForFileUpload, parseQuoteChain } from '../utils/pricing.js'
 
 /**
  * Function to get Quote For File Upload
@@ -14,12 +14,18 @@ export const GetQuoteForFileUpload = async (req: Request, res: Response) => {
   try {
     const duration = parseInt(req.query.duration as string, 10)
     const size = parseInt(req.query.size as string, 10)
-    const chain = (req.query.chain as string) || 'sol'
+    const chain = parseQuoteChain(req.query.chain)
+    if (!chain)
+      return res.status(400).json({
+        quoteObject: null,
+        success: false,
+        message: 'chain must be one of: sol, fil, base, solana',
+      })
 
     const QuoteObject: QuoteOutput = await getQuoteForFileUpload({
       durationInUnits: duration,
       sizeInBytes: size,
-      chain: chain as PaymentChain,
+      chain,
     })
     return res.status(200).json({
       quote: QuoteObject,

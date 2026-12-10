@@ -2,7 +2,7 @@ import { facilitator as cdpFacilitator } from '@coinbase/x402'
 import { HTTPFacilitatorClient, x402ResourceServer } from '@x402/core/server'
 import { ExactEvmScheme } from '@x402/evm/exact/server'
 import { paymentMiddleware } from '@x402/express'
-import { getAmountInUSD } from '../utils/constant.js'
+import { getAgentPriceInUSD } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
 
@@ -55,9 +55,13 @@ if (!payTo) {
                 10,
               )
               const { ratePerBytePerDay } = await getPricingConfig()
-              const costUSD = getAmountInUSD(size, ratePerBytePerDay, duration)
-              // minimum $0.000001 to avoid zero-price edge cases on tiny files
-              return `$${Math.max(costUSD, 0.000001).toFixed(6)}`
+              // GET /pricing/quote?chain=base uses the same helper
+              const costUSD = getAgentPriceInUSD(
+                size,
+                ratePerBytePerDay,
+                duration,
+              )
+              return `$${costUSD.toFixed(6)}`
             },
           },
         },

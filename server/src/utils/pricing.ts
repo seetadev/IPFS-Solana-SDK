@@ -1,9 +1,26 @@
 import { db } from '../db/db.js'
 import { configTable } from '../db/schema.js'
 import { getSolPrice } from '../services/price/sol-price.service.js'
-import { QuoteInput } from '../types.js'
-import { getAmountInLamportsFromUSD, getAmountInUSD } from './constant.js'
+import { PaymentChain, QuoteInput } from '../types.js'
+import {
+  getAgentPriceInUSD,
+  getAmountInLamportsFromUSD,
+  getAmountInUSD,
+} from './constant.js'
 import { logger } from './logger.js'
+
+const QUOTE_CHAINS: readonly PaymentChain[] = ['sol', 'fil', 'base', 'solana']
+
+/**
+ * Reads the `chain` query value of a quote request.
+ * @param value - raw query value
+ * @returns the chain ('sol' when absent), or null when it is not supported
+ */
+export const parseQuoteChain = (value: unknown): PaymentChain | null => {
+  if (value === undefined || value === '') return 'sol'
+  if (typeof value !== 'string') return null
+  return QUOTE_CHAINS.find((chain) => chain === value) ?? null
+}
 
 /**
  * This function returns the amount it will cost to upload the file, keep it for minimum duration
@@ -24,6 +41,20 @@ export const getQuoteForFileUpload = async ({
     throw new Error('Config not found in database')
 
   const { MINIMUM_DURATION_UNIT, RATE_PER_BYTE_PER_UNIT } = data[0]
+
+  // the x402 agent route charges for the duration as sent, with no minimum,
+  // so its quote does the same and matches the charge
+  if (chain === 'base' || chain === 'solana')
+    return {
+      effectiveDuration: durationInUnits,
+      ratePerBytePerDay: RATE_PER_BYTE_PER_UNIT,
+      totalCost: getAgentPriceInUSD(
+        sizeInBytes,
+        RATE_PER_BYTE_PER_UNIT,
+        durationInUnits,
+      ),
+    }
+
   const effectiveDuration = Math.max(durationInUnits, MINIMUM_DURATION_UNIT)
 
   let totalCost: number
