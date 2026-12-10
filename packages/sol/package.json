@@ -20,7 +20,7 @@
   },
   "files": [
     "dist",
-    "!dist/**/*.js.map"
+    "!dist/**/*.map"
   ],
   "scripts": {
     "build": "tsup src/index.ts --minify",
