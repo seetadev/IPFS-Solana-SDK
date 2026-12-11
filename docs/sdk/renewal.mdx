@@ -227,7 +227,7 @@ function DurationSelector({ onSelect }: { onSelect: (days: number) => void }) {
         type="number"
         placeholder="Custom days"
         onChange={(e) => onSelect(Number(e.target.value))}
-        min={7}
+        min={1}
       />
     </div>
   );
