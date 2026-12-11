@@ -57,11 +57,32 @@ describe('getNewStorageExpirationDate', () => {
   })
 
   it('extends a lapsed expiry from today', () => {
-    const expected = new Date()
-    expected.setUTCDate(expected.getUTCDate() + 7)
+    const today = new Date('2026-03-10T12:00:00.000Z')
+    expect(
+      getNewStorageExpirationDate('2020-01-01T00:00:00.000Z', 7, today),
+    ).toBe('2026-03-17')
+  })
 
-    expect(getNewStorageExpirationDate('2020-01-01T00:00:00.000Z', 7)).toBe(
-      expected.toISOString().split('T')[0],
+  it('extends a date-only expiry, as stored in the database', () => {
+    const today = new Date('2026-01-10T00:00:00.000Z')
+    expect(getNewStorageExpirationDate('2026-02-01', 30, today)).toBe(
+      '2026-03-03',
     )
+  })
+
+  it('extends a lapsed expiry from the UTC day, not the local one', () => {
+    // 01:30 on 1 Feb in Asia/Kolkata, where the test script runs.
+    const today = new Date('2026-01-31T20:00:00.000Z')
+    expect(getNewStorageExpirationDate('2026-01-01', 30, today)).toBe(
+      '2026-03-02',
+    )
+  })
+
+  it('counts days in UTC whatever the server time zone', () => {
+    // In Asia/Kolkata, where the test script runs, this expiry is already 1 Feb.
+    const today = new Date('2026-01-10T00:00:00.000Z')
+    expect(
+      getNewStorageExpirationDate('2026-01-31T20:00:00.000Z', 30, today),
+    ).toBe('2026-03-02')
   })
 })
