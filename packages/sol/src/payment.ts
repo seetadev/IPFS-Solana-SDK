@@ -1,10 +1,6 @@
 import { Signature } from '@solana/kit'
-import {
-  PublicKey,
-  SendTransactionError,
-  Transaction,
-  TransactionInstruction,
-} from '@solana/web3.js'
+import { SendTransactionError, Transaction } from '@solana/web3.js'
+import { toTransactionInstruction } from './instruction'
 import {
   CreateDepositArgs,
   DepositResult,
@@ -53,15 +49,7 @@ export async function createDepositTxn(
     const latestBlockhash = await connection.getLatestBlockhash('confirmed')
     const instructions = depositRes.instructions[0]
 
-    const depositInstruction = new TransactionInstruction({
-      programId: new PublicKey(instructions.programId),
-      keys: instructions.keys.map((k) => ({
-        pubkey: new PublicKey(k.pubkey),
-        isSigner: k.isSigner,
-        isWritable: k.isWritable,
-      })),
-      data: Buffer.from(instructions.data, 'base64'),
-    })
+    const depositInstruction = toTransactionInstruction(instructions)
 
     const tx = new Transaction()
     tx.recentBlockhash = latestBlockhash.blockhash
@@ -256,15 +244,7 @@ export async function renewStorageTxn(
   const transaction = new Transaction()
 
   renewalData.instructions.forEach((ix) => {
-    transaction.add({
-      programId: new PublicKey(ix.programId),
-      keys: ix.keys.map((key) => ({
-        pubkey: new PublicKey(key.pubkey),
-        isSigner: key.isSigner,
-        isWritable: key.isWritable,
-      })),
-      data: Buffer.from(ix.data, 'base64'),
-    })
+    transaction.add(toTransactionInstruction(ix))
   })
 
   const { blockhash } = await connection.getLatestBlockhash()
