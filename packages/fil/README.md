@@ -1,6 +1,6 @@
 ## @toju.network/fil
 
-Pay for decentralized storage on IPFS via Storacha with USDFC (Filecoin stablecoin). No credit cards, no subscriptions.
+Pay for decentralized storage on IPFS with USDFC (Filecoin stablecoin). No credit cards, no subscriptions.
 
 **Features:**
 
@@ -12,7 +12,7 @@ Pay for decentralized storage on IPFS via Storacha with USDFC (Filecoin stableco
 - Storage renewal — extend duration for existing uploads
 - Automatic cleanup of expired files
 
-**Looking for SOL payments?** See [@toju.network/sol](https://npmx.dev/package/@toju.network/sol).
+**Looking for SOL payments?** See [@toju.network/sol](https://www.npmjs.com/package/@toju.network/sol).
 
 ## Install
 
@@ -20,32 +20,37 @@ Pay for decentralized storage on IPFS via Storacha with USDFC (Filecoin stableco
 pnpm add @toju.network/fil
 ```
 
-You'll also need [wagmi](https://wagmi.sh/) for wallet connection and transaction signing.
+You'll also need [wagmi](https://wagmi.sh/) for wallet connection and transaction signing. The examples below use `erc20Abi` from `viem`, which wagmi depends on.
 
 ## Quick start
 
 ```tsx
-import { useUpload, Environment } from '@toju.network/fil';
+import { useState } from 'react';
+import { Client, Environment } from '@toju.network/fil';
 import { useAccount, useWriteContract } from 'wagmi';
+import { erc20Abi } from 'viem';
+
+const client = new Client({ environment: Environment.calibration });
 
 const UploadComponent = () => {
   const [files, setFiles] = useState<File[]>([]);
   const [duration, setDuration] = useState(30);
-  const client = useUpload(Environment.calibration);
   const { address } = useAccount();
   const { writeContractAsync } = useWriteContract();
 
   const handleUpload = async () => {
+    if (!address) return;
+
     const result = await client.createDeposit({
       userAddress: address,
       file: files,
       durationDays: duration,
       sendTransaction: async (txData) => {
         const hash = await writeContractAsync({
-          address: txData.contractAddress,
-          abi: txData.abi,
+          address: txData.contractAddress as `0x${string}`,
+          abi: erc20Abi,
           functionName: 'transfer',
-          args: [txData.recipient, txData.amount],
+          args: [txData.to as `0x${string}`, BigInt(txData.amount)],
         });
         return hash;
       },
@@ -54,35 +59,51 @@ const UploadComponent = () => {
     if (result.success) {
       console.log('Uploaded:', result.cid);
       console.log('Transaction:', result.transactionHash);
+    } else {
+      console.error(result.error);
     }
   };
 
-  return <>// your markup</>;
+  return <>{/* your markup */}</>;
 };
 ```
+
+`sendTransaction` receives `{ to, amount, contractAddress }`: the recipient address, the amount in USDFC base units (18 decimals) as a string, and the USDFC token contract. It must send the transfer and return the transaction hash.
+
+`createDeposit` does not throw when the upload or payment fails. It returns `{ success: false, error }`, so always check `result.success`.
 
 ## Environments
 
 ```ts
-import { Environment } from '@toju.network/fil';
+import { Client, Environment } from '@toju.network/fil';
 
-const client = useUpload(Environment.calibration); // Filecoin Calibration (testnet)
-const client = useUpload(Environment.mainnet);      // Filecoin Mainnet
+const client = new Client({ environment: Environment.calibration }); // Filecoin Calibration (testnet)
+const client = new Client({ environment: Environment.mainnet });     // Filecoin Mainnet
 ```
 
-You can also pass a custom API endpoint and RPC URL:
+You can also pass a custom RPC URL and API endpoint. `useUpload` is a plain factory (not a React hook) that takes `environment`, `rpcUrl` and an optional `endpoint`, in that order:
 
 ```ts
 const client = useUpload(Environment.mainnet, 'https://your-rpc.com', 'https://api.toju.network');
+// same as
+const client = new Client({
+  environment: Environment.mainnet,
+  rpcUrl: 'https://your-rpc.com',
+  endpoint: 'https://api.toju.network',
+});
 ```
 
 ## Estimate cost
 
+The second argument is the duration in **days**:
+
 ```ts
-const estimate = await client.estimateStorageCost(files, 30);
+const estimate = await client.estimateStorageCost(files, 30); // 30 days
 
 console.log(`Cost: ${estimate.usdfc} USDFC ($${estimate.usd})`);
 ```
+
+It returns `{ usdfc, usd }` as strings (6 and 2 decimal places).
 
 USDFC is pegged 1:1 to USD — no price conversion needed.
 
@@ -96,10 +117,10 @@ const result = await client.createDeposit({
   userEmail: 'user@example.com', // optional — get warned 7 days before expiry
   sendTransaction: async (txData) => {
     const hash = await writeContractAsync({
-      address: txData.contractAddress,
-      abi: txData.abi,
+      address: txData.contractAddress as `0x${string}`,
+      abi: erc20Abi,
       functionName: 'transfer',
-      args: [txData.recipient, txData.amount],
+      args: [txData.to as `0x${string}`, BigInt(txData.amount)],
     });
     return hash;
   },
@@ -113,36 +134,40 @@ const result = await client.createDeposit({
 ```ts
 const history = await client.getUserUploadHistory(address, 1, 20);
 
-console.log(history.data);  // array of uploads
+console.log(history.data);  // array of uploads (can be null)
 console.log(history.total);
 ```
+
+`page` defaults to 1 and `limit` to 10. The response is `{ data, total, page, pageSize, totalPages, next, prev, userAddress }`.
 
 ## Storage renewal
 
 Extend storage before it expires:
 
 ```ts
-// get a quote
+// get a quote (30 additional days)
 const quote = await client.getStorageRenewalCost(cid, 30);
-console.log(`Cost: ${quote.costInUsdfc} USDFC`);
+console.log(`Cost: $${quote.costUSD}`); // costInUsdfc is in base units (18 decimals)
 console.log(`New expiration: ${quote.newExpirationDate}`);
 
-// renew
+// renew (duration is in days)
 const result = await client.renewStorageDuration({
   cid,
   duration: 30,
   userAddress: address,
   sendTransaction: async (txData) => {
     const hash = await writeContractAsync({
-      address: txData.contractAddress,
-      abi: txData.abi,
+      address: txData.contractAddress as `0x${string}`,
+      abi: erc20Abi,
       functionName: 'transfer',
-      args: [txData.recipient, txData.amount],
+      args: [txData.to as `0x${string}`, BigInt(txData.amount)],
     });
     return hash;
   },
 });
 ```
+
+Both methods throw on failure. `renewStorageDuration` resolves to `{ verified, message, deposit }`.
 
 Renewal keeps the same CID — existing links stay valid.
 
@@ -163,7 +188,7 @@ Renewal keeps the same CID — existing links stay valid.
 - [Documentation](https://docs.toju.network)
 - [SDK Reference](https://docs.toju.network/sdk/overview)
 - [Pricing](https://docs.toju.network/pricing)
-- [GitHub](https://github.com/tojunetwork/afara)
+- [GitHub](https://github.com/seetadev/IPFS-Solana-SDK)
 
 ## Contributing
 

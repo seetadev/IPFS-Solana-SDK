@@ -12,12 +12,17 @@ The renewal methods allow you to extend the storage duration of existing uploads
 Before renewing, get a cost quote:
 
 ```typescript
-const quote = await client.getStorageRenewalCost(cid, additionalDays);
+const quote = await client.getStorageRenewalCost(cid, 30); // 30 additional days
+
+if (!quote) {
+  // the request failed (unknown CID, deleted upload, network error)
+  return;
+}
 
 console.log('Current expiration:', quote.currentExpirationDate);
 console.log('New expiration:', quote.newExpirationDate);
 console.log('Cost:', quote.costInSOL, 'SOL');
-console.log('USD estimate:', quote.costInUSD);
+console.log('Cost in lamports:', quote.costInLamports);
 ```
 
 ### Parameters
@@ -26,21 +31,26 @@ console.log('USD estimate:', quote.costInUSD);
   Content identifier of the file to renew
 </ParamField>
 
-<ParamField path="additionalDays" type="number" required>
-  Number of days to add to current expiration (minimum: 7)
+<ParamField path="duration" type="number" required>
+  Number of days to add to the current expiration
 </ParamField>
 
 ### Response
 
+Returns `Promise<StorageRenewalCost | null>`. It does not throw: on any failure it logs the error and returns `null`, so check the result before using it.
+
 ```typescript
-{
-  cid: string;
-  currentExpirationDate: string;    // ISO 8601 date
-  newExpirationDate: string;        // ISO 8601 date
-  additionalDays: number;
+type StorageRenewalCost = {
+  newExpirationDate: string;
+  currentExpirationDate: string;
+  additionalDays: string;
+  costInLamports: number;
   costInSOL: number;
-  costInUSD: number;
-  fileSize: number;                 // Size in bytes
+  fileDetails: {
+    cid: string;
+    fileName: string;
+    fileSize: number;    // Size in bytes
+  };
 }
 ```
 
@@ -51,7 +61,7 @@ Execute the renewal and pay for the extension:
 ```typescript
 const result = await client.renewStorageDuration({
   cid,
-  additionalDays: 30,
+  duration: 30, // additional days
   payer: publicKey,
   signTransaction: async (tx) => {
     return await signTransaction(tx);
@@ -65,8 +75,8 @@ const result = await client.renewStorageDuration({
   Content identifier of the file to renew
 </ParamField>
 
-<ParamField path="additionalDays" type="number" required>
-  Number of days to add (minimum: 7)
+<ParamField path="duration" type="number" required>
+  Number of days to add
 </ParamField>
 
 <ParamField path="payer" type="PublicKey" required>
@@ -75,7 +85,7 @@ const result = await client.renewStorageDuration({
 
 <ParamField path="signTransaction" type="Function" required>
   Async function to sign the renewal transaction
-  
+
   ```typescript
   async (tx: Transaction) => Promise<Transaction>
   ```
@@ -83,8 +93,10 @@ const result = await client.renewStorageDuration({
 
 ### Response
 
+Unlike `createDeposit`, `renewStorageDuration` throws when the renewal request, signing or sending the transaction fails. It does not check whether the confirmed transaction succeeded, and if the server cannot record the renewal it logs an error and still resolves with `success: true`. On success it resolves to:
+
 <ResponseField name="success" type="boolean">
-  Whether the renewal succeeded
+  `true`
 </ResponseField>
 
 <ResponseField name="cid" type="string">
@@ -96,57 +108,51 @@ const result = await client.renewStorageDuration({
 </ResponseField>
 
 <ResponseField name="url" type="string">
-  IPFS gateway URL (same as before)
+  IPFS gateway URL, if the server returned one
 </ResponseField>
 
 <ResponseField name="message" type="string">
   Human-readable success message
 </ResponseField>
 
-<ResponseField name="newExpirationDate" type="string">
-  Updated expiration date (ISO 8601)
-</ResponseField>
-
-<ResponseField name="error" type="string">
-  Error message (only if success is false)
-</ResponseField>
+Use the quote's `newExpirationDate` to show the new expiration date.
 
 ## Complete Example
 
 ```typescript
-import { useDeposit } from '@toju.network/sol';
+import { useUpload, Environment, type StorageRenewalCost } from '@toju.network/sol';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+const client = useUpload(Environment.testnet);
+
 function RenewalComponent({ cid }: { cid: string }) {
-  const client = useDeposit('testnet');
   const { publicKey, signTransaction } = useWallet();
   const [additionalDays, setAdditionalDays] = useState(30);
-  const [quote, setQuote] = useState(null);
+  const [quote, setQuote] = useState<StorageRenewalCost | null>(null);
 
   const getQuote = async () => {
-    try {
-      const cost = await client.getStorageRenewalCost(cid, additionalDays);
-      setQuote(cost);
-    } catch (error) {
+    const cost = await client.getStorageRenewalCost(cid, additionalDays);
+    if (!cost) {
       toast.error('Failed to get quote');
-      console.error(error);
+      return;
     }
+    setQuote(cost);
   };
 
   const handleRenewal = async () => {
-    if (!publicKey || !signTransaction) {
-      toast.error('Please connect your wallet');
+    if (!publicKey || !signTransaction || !quote) {
+      toast.error('Please connect your wallet and get a quote first');
       return;
     }
 
     const toastId = toast.loading('Processing renewal...');
 
     try {
-      const result = await client.renewStorageDuration({
+      await client.renewStorageDuration({
         cid,
-        additionalDays,
+        duration: additionalDays,
         payer: publicKey,
         signTransaction: async (tx) => {
           toast.loading('Please sign the transaction...', { id: toastId });
@@ -154,14 +160,10 @@ function RenewalComponent({ cid }: { cid: string }) {
         },
       });
 
-      if (result.success) {
-        toast.success(
-          `Storage renewed! New expiration: ${new Date(result.newExpirationDate).toLocaleDateString()}`,
-          { id: toastId, duration: 5000 }
-        );
-      } else {
-        toast.error(result.error, { id: toastId });
-      }
+      toast.success(
+        `Storage renewed! New expiration: ${new Date(quote.newExpirationDate).toLocaleDateString()}`,
+        { id: toastId, duration: 5000 }
+      );
     } catch (error) {
       toast.error('Renewal failed', { id: toastId });
       console.error(error);
@@ -179,7 +181,7 @@ function RenewalComponent({ cid }: { cid: string }) {
           type="number"
           value={additionalDays}
           onChange={(e) => setAdditionalDays(Number(e.target.value))}
-          min={7}
+          min={1}
         />
       </label>
 
@@ -189,7 +191,7 @@ function RenewalComponent({ cid }: { cid: string }) {
         <div>
           <p>Current expiration: {new Date(quote.currentExpirationDate).toLocaleDateString()}</p>
           <p>New expiration: {new Date(quote.newExpirationDate).toLocaleDateString()}</p>
-          <p>Cost: {quote.costInSOL.toFixed(4)} SOL (~${quote.costInUSD.toFixed(2)})</p>
+          <p>Cost: {quote.costInSOL.toFixed(4)} SOL</p>
           <button onClick={handleRenewal}>Renew Storage</button>
         </div>
       )}
@@ -225,7 +227,7 @@ function DurationSelector({ onSelect }: { onSelect: (days: number) => void }) {
         type="number"
         placeholder="Custom days"
         onChange={(e) => onSelect(Number(e.target.value))}
-        min={7}
+        min={1}
       />
     </div>
   );
@@ -238,6 +240,7 @@ Check if user has enough SOL before renewing:
 
 ```typescript
 const quote = await client.getStorageRenewalCost(cid, days);
+if (!quote) return;
 
 // Get wallet balance
 const balance = await connection.getBalance(publicKey);
@@ -263,15 +266,13 @@ Common errors and solutions:
   <Accordion title="File Not Found">
     **Error:** CID doesn't exist in the database
     
-    **Solution:** Verify the CID is correct and belongs to the connected wallet
-    
+    **Solution:** Verify the CID is correct and belongs to the connected wallet. `getStorageRenewalCost` returns `null` in this case instead of throwing.
+
     ```typescript
-    try {
-      const quote = await client.getStorageRenewalCost(cid, days);
-    } catch (error) {
-      if (error.message.includes('not found')) {
-        toast.error('File not found. Please check the CID.');
-      }
+    const quote = await client.getStorageRenewalCost(cid, days);
+
+    if (!quote) {
+      toast.error('Could not get a quote. Please check the CID.');
     }
     ```
   </Accordion>
@@ -282,10 +283,10 @@ Common errors and solutions:
     **Solution:** Check deletion status before attempting renewal
     
     ```typescript
-    const history = await client.getUserUploadHistory(address);
-    const file = history.userHistory.find(f => f.cid === cid);
-    
-    if (file.deletionStatus === 'deleted') {
+    const history = await client.getUserUploadHistory(address, 1, 50);
+    const file = history.data?.find(f => f.contentCid === cid);
+
+    if (file?.deletionStatus === 'deleted') {
       toast.error('This file has already been deleted and cannot be renewed');
       return;
     }
@@ -329,7 +330,7 @@ async function renewMultipleFiles(cids: string[], days: number) {
     try {
       const result = await client.renewStorageDuration({
         cid,
-        additionalDays: days,
+        duration: days,
         payer: publicKey,
         signTransaction,
       });
@@ -359,7 +360,7 @@ console.log(`Renewed ${results.filter(r => r.success).length} of ${cids.length} 
 Track renewal transactions:
 
 ```typescript
-// After renewal
+// After renewal (throws on failure)
 const result = await client.renewStorageDuration({...});
 
 if (result.success) {
@@ -368,7 +369,7 @@ if (result.success) {
     cid: result.cid,
     transactionSignature: result.signature,
     additionalDays,
-    newExpirationDate: result.newExpirationDate,
+    newExpirationDate: quote.newExpirationDate, // from getStorageRenewalCost
     cost: quote.costInSOL,
     timestamp: new Date().toISOString(),
   };

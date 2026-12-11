@@ -32,7 +32,7 @@ Our rate is **$0.000000000003 per byte per day** (3 × 10⁻¹² USD).
 |----------|----------------|------------------|-------|
 | **toju** | **$0.09** | **$9.00** | Pay with SOL or USDFC, no subscription |
 | Walrus | $0.016 | $1.60 | Requires Sui wallet + WAL token |
-| Storacha (direct) | $0.15 | $15.00 | Free tier available, higher overage |
+| Storacha | $0.15 | $15.00 | Free tier available, higher overage |
 | AWS S3 Standard | ~$0.023 | ~$2.30 | Centralized, requires credit card |
 
 <Note>
@@ -107,8 +107,7 @@ We currently support:
 - **SOL** - Payments on Solana
 - **USDFC** - Filecoin's native stablecoin (1:1 with USD)
 
-Coming soon:
-- **Base (ETH)** - Ethereum L2 payments for lower gas fees
+- **USDC on Base** - For AI agents, through the x402 protocol (`@toju.network/x402`, see [Agent Payments](/sdk/x402))
 
 <Check>
   Same storage, same pricing &mdash; pay with your preferred crypto.
@@ -135,14 +134,18 @@ import { useUpload, Environment } from '@toju.network/sol';
 
 const client = useUpload(Environment.testnet);
 
-// Get quote for 100MB file stored for 30 days
+// Get quote for your file(s) stored for 30 days
 const quote = await client.estimateStorageCost(
   [file], // your file(s)
-  30 * 24 * 60 * 60 // duration in seconds
+  30 * 24 * 60 * 60 // duration in SECONDS for @toju.network/sol
 );
 
-console.log(`Cost: ${quote.sol} SOL ($${quote.usd})`);
+console.log(`Cost: ${quote.sol} SOL (${quote.lamports} lamports)`);
 ```
+
+<Note>
+  `@toju.network/sol` takes the duration in seconds. `@toju.network/fil` (`estimateStorageCost(files, days)`) and `@toju.network/x402` (`estimateStorageCost(sizeInBytes, durationDays)`) take days.
+</Note>
 
 <Card title="Try It Out" icon="rocket" href="https://toju.network">
   Upload your first file and see the pricing in action

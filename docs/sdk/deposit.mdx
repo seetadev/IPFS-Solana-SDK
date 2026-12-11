@@ -9,25 +9,29 @@ The `createDeposit` method uploads files to decentralized storage and creates a 
 
 ## Estimate Cost First
 
-Before uploading, get a cost estimate:
+Before uploading, get a cost estimate. In `@toju.network/sol` the second argument is the duration in **seconds**:
 
 ```typescript
-const estimate = await client.estimateStorageCost(files, durationDays);
+const durationDays = 30;
+const estimate = await client.estimateStorageCost(files, durationDays * 86400);
 
-console.log(`Cost: ${estimate.costInSOL} SOL (~$${estimate.costInUSD})`);
-console.log(`Total size: ${estimate.totalSizeInMB} MB`);
+console.log(`Cost: ${estimate.sol} SOL (${estimate.lamports} lamports)`);
 ```
 
 ### Response
 
 ```typescript
 {
-  costInSOL: number;      // Cost in SOL
-  costInUSD: number;      // Approximate USD value
-  totalSizeInMB: number;  // Total file size
-  durationDays: number;   // Storage duration
+  sol: number;       // Cost in SOL
+  lamports: number;  // Cost in lamports
 }
 ```
+
+Multiply `sol` by [`getSolPrice()`](/sdk/sol-price) for a USD figure.
+
+<Note>
+  `estimateStorageCost` takes seconds in `@toju.network/sol`, but days in `@toju.network/fil` (`estimateStorageCost(files, days)`) and `@toju.network/x402` (`estimateStorageCost(sizeInBytes, durationDays)`). `createDeposit` always takes `durationDays`.
+</Note>
 
 <Info>
   Always estimate costs before uploading to avoid transaction failures due to insufficient balance.
@@ -39,8 +43,8 @@ Upload files and create a deposit on-chain:
 
 ```typescript
 const result = await client.createDeposit({
-  file,                    // File or File[]
-  durationDays: 30,        // Storage duration
+  file: files,             // File[]
+  durationDays: 30,        // Storage duration in days
   payer: publicKey,        // Wallet public key
   userEmail: 'user@example.com', // Optional: for expiration warnings
   signTransaction: async (tx) => {
@@ -51,8 +55,8 @@ const result = await client.createDeposit({
 
 ### Parameters
 
-<ParamField path="file" type="File | File[]" required>
-  Single file or array of files to upload
+<ParamField path="file" type="File[]" required>
+  Array of files to upload. Pass `[file]` for a single file.
 </ParamField>
 
 <ParamField path="durationDays" type="number" required>
@@ -75,7 +79,13 @@ const result = await client.createDeposit({
   Optional email for expiration reminders (sent 7 days before)
 </ParamField>
 
+<ParamField path="directoryName" type="string">
+  Optional directory name for multi-file uploads
+</ParamField>
+
 ### Response
+
+`createDeposit` does not throw when the upload or transaction fails. It catches the error and returns `{ success: false, error }`, so always check `result.success`.
 
 <ResponseField name="success" type="boolean">
   Whether the upload succeeded
@@ -104,13 +114,16 @@ const result = await client.createDeposit({
 ## Complete Example
 
 ```typescript
-import { useDeposit } from '@toju.network/sol';
-import { useWallet } from '@solana/wallet-adapter-react';
+import { useUpload, Environment } from '@toju.network/sol';
+import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+const client = useUpload(Environment.testnet);
+
 function UploadComponent() {
-  const client = useDeposit('testnet');
+  const { connection } = useConnection();
   const { publicKey, signTransaction } = useWallet();
   const [files, setFiles] = useState<File[]>([]);
   const [duration, setDuration] = useState(30);
@@ -122,13 +135,13 @@ function UploadComponent() {
       return;
     }
 
-    // 1. Estimate cost
-    const estimate = await client.estimateStorageCost(files, duration);
-    console.log(`Estimated cost: ${estimate.costInSOL} SOL`);
+    // 1. Estimate cost (duration in seconds)
+    const estimate = await client.estimateStorageCost(files, duration * 86400);
+    console.log(`Estimated cost: ${estimate.sol} SOL`);
 
     // 2. Check balance
     const balance = await connection.getBalance(publicKey);
-    if (balance < estimate.costInSOL * LAMPORTS_PER_SOL) {
+    if (balance < estimate.lamports) {
       toast.error('Insufficient balance');
       return;
     }
@@ -138,7 +151,7 @@ function UploadComponent() {
 
     try {
       const result = await client.createDeposit({
-        file: files.length === 1 ? files[0] : files,
+        file: files,
         durationDays: duration,
         payer: publicKey,
         userEmail: email || undefined,
@@ -200,7 +213,7 @@ function UploadComponent() {
 const file = new File(['content'], 'document.pdf');
 
 const result = await client.createDeposit({
-  file,  // Single File object
+  file: [file],  // Array with one File
   durationDays: 30,
   payer: publicKey,
   signTransaction,
@@ -244,10 +257,10 @@ Common errors and solutions:
     **Solution:** Check balance before uploading using `estimateStorageCost`
     
     ```typescript
-    const estimate = await client.estimateStorageCost(files, duration);
+    const estimate = await client.estimateStorageCost(files, durationDays * 86400);
     const balance = await connection.getBalance(publicKey);
-    
-    if (balance / LAMPORTS_PER_SOL < estimate.costInSOL) {
+
+    if (balance / LAMPORTS_PER_SOL < estimate.sol) {
       alert('You need more SOL');
     }
     ```
@@ -256,15 +269,13 @@ Common errors and solutions:
   <Accordion title="User Rejected Transaction">
     **Error:** User cancels the wallet signature request
     
-    **Solution:** Catch the error and show appropriate message
-    
+    **Solution:** `createDeposit` returns the wallet error in `result.error` instead of throwing
+
     ```typescript
-    try {
-      const result = await client.createDeposit({...});
-    } catch (error) {
-      if (error.message.includes('User rejected')) {
-        toast.info('Transaction cancelled');
-      }
+    const result = await client.createDeposit({...});
+
+    if (!result.success && result.error?.includes('User rejected')) {
+      toast.info('Transaction cancelled');
     }
     ```
   </Accordion>
@@ -279,14 +290,12 @@ Common errors and solutions:
     let attempt = 0;
     
     while (attempt < maxRetries) {
-      try {
-        const result = await client.createDeposit({...});
-        if (result.success) break;
-      } catch (error) {
-        attempt++;
-        if (attempt === maxRetries) throw error;
-        await new Promise(r => setTimeout(r, 2000)); // Wait 2s
-      }
+      const result = await client.createDeposit({...});
+      if (result.success) break;
+
+      attempt++;
+      if (attempt === maxRetries) throw new Error(result.error);
+      await new Promise(r => setTimeout(r, 2000)); // Wait 2s
     }
     ```
   </Accordion>

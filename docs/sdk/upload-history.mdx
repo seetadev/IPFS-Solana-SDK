@@ -10,10 +10,10 @@ The `getUserUploadHistory` method retrieves all uploads associated with a Solana
 ## Basic Usage
 
 ```typescript
-const history = await client.getUserUploadHistory(publicKey.toString());
+const history = await client.getUserUploadHistory(publicKey.toString(), 1, 20);
 
-console.log('Total files:', history.userHistory.length);
-console.log('Total spent:', history.totalSpent, 'SOL');
+console.log('Uploads on this page:', history.data?.length ?? 0);
+console.log('Total uploads:', history.total);
 ```
 
 ### Parameters
@@ -22,61 +22,69 @@ console.log('Total spent:', history.totalSpent, 'SOL');
   Solana wallet address (as a string)
 </ParamField>
 
-<ParamField path="options" type="ServerOptions">
-  Optional server configuration
-  
-  ```typescript
-  {
-    url?: string;  // Custom server URL
-  }
-  ```
+<ParamField path="page" type="number" required>
+  Page number, starting at 1
 </ParamField>
+
+<ParamField path="limit" type="number" required>
+  Number of uploads per page
+</ParamField>
+
+The method throws if the address is empty or the request fails.
 
 ## Response Structure
 
 ```typescript
 {
-  userHistory: UploadedFile[];
-  totalFiles: number;
-  totalStorage: string;      // e.g., "150.5 MB"
-  totalSpent: number;        // Total SOL spent
-  activeFiles: number;       // Non-deleted files
+  data: UploadHistory[] | null;  // Uploads on this page
+  total: number;                 // Total number of uploads
+  page: number;                  // Current page (1-indexed)
+  pageSize: number;              // Page size
+  totalPages: number;            // Total number of pages
+  next: string | null;           // URL of the next page
+  prev: string | null;           // URL of the previous page
+  userAddress: string;           // The address that was queried
 }
 ```
 
-### UploadedFile Type
+### UploadHistory Type
 
-Each file in the history includes:
+Each upload in `data` includes:
 
 ```typescript
 {
-  id: string;                // Database ID
-  cid: string;               // IPFS content identifier
-  fileName: string;          // Original filename
-  fileSize: number;          // Size in bytes
-  fileType: string;          // MIME type
-  duration: number;          // Storage duration in days
-  cost: number;              // Payment in SOL
+  id: number;                // Database ID
+  depositKey: string;        // Wallet address of the payer
+  contentCid: string;        // IPFS content identifier
+  durationDays: number;      // Storage duration in days
+  depositAmount: number;     // Payment in lamports
+  depositSlot: number;
+  lastClaimedSlot: number;
   createdAt: string;         // Upload timestamp
-  expirationDate: string;    // When file expires
-  deletionStatus: 'active' | 'warned' | 'deleted';
-  transactionHash: string;   // Solana transaction signature
-  url: string;               // IPFS gateway URL
-  daysRemaining: number;     // Days until expiration (negative if expired)
+  expiresAt?: string;        // When the upload expires
+  userEmail?: string;
+  fileName?: string;         // Original filename (or directory name)
+  fileType?: string;         // MIME type, or 'directory'
+  fileSize?: number;         // Size in bytes
+  transactionHash?: string;  // Solana transaction signature
+  deletionStatus?: string;   // 'active' | 'warned' | 'deleted'
+  warningSentAt?: string;
+  transactions?: Transaction[];
 }
 ```
 
 ## Complete Example
 
 ```typescript
-import { useDeposit } from '@toju.network/sol';
+import { useUpload, Environment, type UploadHistoryResponse } from '@toju.network/sol';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useEffect, useState } from 'react';
 
+const client = useUpload(Environment.testnet);
+
 function UploadHistoryComponent() {
-  const client = useDeposit('testnet');
   const { publicKey } = useWallet();
-  const [history, setHistory] = useState(null);
+  const [history, setHistory] = useState<UploadHistoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -86,7 +94,9 @@ function UploadHistoryComponent() {
       setLoading(true);
       try {
         const data = await client.getUserUploadHistory(
-          publicKey.toString()
+          publicKey.toString(),
+          1,
+          20
         );
         setHistory(data);
       } catch (error) {
@@ -100,25 +110,22 @@ function UploadHistoryComponent() {
   }, [publicKey]);
 
   if (loading) return <div>Loading...</div>;
-  if (!history) return <div>No uploads found</div>;
+  if (!history?.data?.length) return <div>No uploads found</div>;
 
   return (
     <div>
       <h2>Your Uploads</h2>
-      <p>Total Files: {history.totalFiles}</p>
-      <p>Total Storage: {history.totalStorage}</p>
-      <p>Total Spent: {history.totalSpent} SOL</p>
-      <p>Active Files: {history.activeFiles}</p>
+      <p>Total uploads: {history.total}</p>
+      <p>Page {history.page} of {history.totalPages}</p>
 
       <div>
-        {history.userHistory.map((file) => (
+        {history.data.map((file) => (
           <div key={file.id}>
             <h3>{file.fileName}</h3>
-            <p>CID: {file.cid}</p>
-            <p>Size: {(file.fileSize / 1024 / 1024).toFixed(2)} MB</p>
-            <p>Expires: {new Date(file.expirationDate).toLocaleDateString()}</p>
+            <p>CID: {file.contentCid}</p>
+            <p>Size: {((file.fileSize ?? 0) / 1024 / 1024).toFixed(2)} MB</p>
+            <p>Expires: {file.expiresAt ? new Date(file.expiresAt).toLocaleDateString() : 'n/a'}</p>
             <p>Status: {file.deletionStatus}</p>
-            <a href={file.url} target="_blank">View File</a>
           </div>
         ))}
       </div>
@@ -133,14 +140,17 @@ Use SWR for automatic refreshing:
 
 ```typescript
 import useSWR from 'swr';
+import { useWallet } from '@solana/wallet-adapter-react';
+import { useUpload, Environment } from '@toju.network/sol';
+
+const client = useUpload(Environment.testnet);
 
 function UploadHistoryComponent() {
-  const client = useDeposit('testnet');
   const { publicKey } = useWallet();
 
   const { data, error, isLoading, mutate } = useSWR(
     publicKey ? ['upload-history', publicKey.toString()] : null,
-    async ([_, address]) => client.getUserUploadHistory(address),
+    async ([_, address]) => client.getUserUploadHistory(address, 1, 20),
     {
       refreshInterval: 30000,     // Refresh every 30s
       revalidateOnFocus: true,    // Refresh on window focus
@@ -169,25 +179,26 @@ function UploadHistoryComponent() {
 Filter uploads by status or search by filename:
 
 ```typescript
-const { userHistory } = await client.getUserUploadHistory(address);
+const { data } = await client.getUserUploadHistory(address, 1, 50);
+const uploads = data ?? [];
 
 // Filter by status
-const activeFiles = userHistory.filter(
+const activeFiles = uploads.filter(
   file => file.deletionStatus === 'active'
 );
 
-const expiredFiles = userHistory.filter(
+const expiredFiles = uploads.filter(
   file => file.deletionStatus === 'deleted'
 );
 
 // Search by filename
-const searchResults = userHistory.filter(
-  file => file.fileName.toLowerCase().includes(query.toLowerCase())
+const searchResults = uploads.filter(
+  file => file.fileName?.toLowerCase().includes(query.toLowerCase())
 );
 
 // Sort by expiration date
-const sortedByExpiration = [...userHistory].sort((a, b) =>
-  new Date(a.expirationDate).getTime() - new Date(b.expirationDate).getTime()
+const sortedByExpiration = [...uploads].sort((a, b) =>
+  new Date(a.expiresAt ?? 0).getTime() - new Date(b.expiresAt ?? 0).getTime()
 );
 ```
 
@@ -199,11 +210,11 @@ Files go through three deletion statuses:
   <Step title="active">
     File is within storage duration and accessible
   </Step>
-  
+
   <Step title="warned">
     File will expire in 7 days or less (warning email sent)
   </Step>
-  
+
   <Step title="deleted">
     File has expired and been removed from storage
   </Step>
@@ -211,38 +222,35 @@ Files go through three deletion statuses:
 
 ## Days Remaining
 
-The `daysRemaining` field shows time until expiration:
-
-## Statistics
-
-The response includes helpful statistics:
+Compute the time until expiration from `expiresAt`:
 
 ```typescript
-const { totalFiles, totalStorage, totalSpent, activeFiles } = history;
+const msPerDay = 24 * 60 * 60 * 1000;
+const daysRemaining = file.expiresAt
+  ? Math.ceil((new Date(file.expiresAt).getTime() - Date.now()) / msPerDay)
+  : null; // negative once expired
+```
 
-// Calculate average cost per file
-const avgCostPerFile = totalSpent / totalFiles;
+## Pagination
 
-// Calculate expired files
-const expiredFiles = totalFiles - activeFiles;
+Use `totalPages` (or `next`) to fetch more pages:
 
-// Parse total storage
-const storageMB = parseFloat(totalStorage); // "150.5 MB" → 150.5
+```typescript
+const first = await client.getUserUploadHistory(address, 1, 20);
+
+for (let page = 2; page <= first.totalPages; page++) {
+  const more = await client.getUserUploadHistory(address, page, 20);
+  // ...
+}
 ```
 
 ## Viewing Files
 
-Each file has a `url` property for accessing content:
+The server also returns an IPFS gateway `url` on each upload, but it is not part of the `UploadHistory` type yet. You can always copy the CID:
 
 ```typescript
-// IPFS gateway URL
-const url = file.url; // https://w3s.link/ipfs/{cid}
-
-// Open in new tab
-window.open(url, '_blank');
-
 // Copy CID to clipboard
-await navigator.clipboard.writeText(file.cid);
+await navigator.clipboard.writeText(file.contentCid);
 ```
 
 ## Transaction History
