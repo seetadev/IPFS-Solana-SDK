@@ -74,6 +74,8 @@ Edit `.env` and fill in:
 - Storacha keys
 - Admin keypair from script output
 
+To use the local validator (`Environment.local` in `@toju.network/sol`), also set `SOLANA_RPC_URL=http://127.0.0.1:8899` in `.env`. The server defaults to Solana testnet, so without it the SDK sends the deposit to the local validator while the server checks testnet, and the upload fails.
+
 ## Start Development Servers
 
 <CodeGroup>
