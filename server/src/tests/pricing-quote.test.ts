@@ -165,11 +165,11 @@ describe('getQuoteForFileUpload on the deposit chains', () => {
   it('sol: lamports with the minimum duration applied', async () => {
     const quote = await getQuoteForFileUpload({
       sizeInBytes: 1_000_000,
-      durationInUnits: 30,
+      durationInUnits: 3,
     })
-    expect(quote.effectiveDuration).toBe(30)
+    expect(quote.effectiveDuration).toBe(MIN_DAYS)
     expect(quote.totalCost).toBe(
-      getAmountInLamportsFromUSD(1_000_000, RATE, 30, SOL_PRICE),
+      getAmountInLamportsFromUSD(1_000_000, RATE, MIN_DAYS, SOL_PRICE),
     )
     expect(Number.isInteger(quote.totalCost)).toBe(true)
   })
