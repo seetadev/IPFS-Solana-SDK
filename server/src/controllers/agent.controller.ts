@@ -1,9 +1,16 @@
+import { randomUUID } from 'node:crypto'
 import * as Sentry from '@sentry/node'
 import { eq } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
 import { uploads } from '../db/schema.js'
 import { pinFiles } from '../services/storage/pinata.service.js'
+import {
+  chainFromNetwork,
+  getPaymentNetwork,
+  PENDING_TX_PREFIX,
+  UPLOAD_REF_HEADER,
+} from '../services/x402/settlement.service.js'
 import { computeCID } from '../utils/compute-cid.js'
 import { getAmountInUSD } from '../utils/constant.js'
 import { getExpiryDate } from '../utils/functions.js'
@@ -76,22 +83,19 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
         pinned: pinnedCID,
       })
 
-    let payerAddress = 'agent'
-    const xPayment = req.headers['x-payment'] as string | undefined
-    if (xPayment) {
-      try {
-        const decoded = JSON.parse(Buffer.from(xPayment, 'base64').toString())
-        payerAddress = decoded?.payload?.authorization?.from || 'agent'
-      } catch {
-        // leave it as 'agent'
-      }
-    }
+    // placeholders until settlement: the x402 onAfterSettle hook replaces
+    // them with the payer and transaction hash the facilitator returns
+    const payerAddress = 'agent'
+    const paymentNetwork = getPaymentNetwork(
+      req.header('payment-signature') ?? undefined,
+    )
+    const paymentChain =
+      (paymentNetwork && chainFromNetwork(paymentNetwork)) || 'base'
 
     const expiresAt = getExpiryDate(duration)
 
-    // use a synthetic tx hash — x402 payment is verified by the middleware,
-    // on-chain settlement happens asynchronously via Coinbase facilitator
-    const transactionHash = `x402:base:${Date.now()}:${computedCID.slice(0, 12)}`
+    // unique per request, so settlement updates this row and no other
+    const transactionHash = `${PENDING_TX_PREFIX}${randomUUID()}`
 
     // USDC has 6 decimals. store amount in micro-USDC (same unit as USDC atomic units).
     // apply the same $0.000001 floor the x402 middleware uses.
@@ -118,7 +122,7 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
       transactionHash,
       deletionStatus: 'active',
       warningSentAt: null,
-      paymentChain: 'base',
+      paymentChain,
       paymentToken: 'USDC',
     }
 
@@ -137,11 +141,12 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
       cid: computedCID,
       fileSize: file.size,
       duration,
-      paymentChain: 'base',
+      paymentChain,
     })
     Sentry.setTag('operation', 'agent-upload')
-    Sentry.setTag('payment_chain', 'base')
+    Sentry.setTag('payment_chain', paymentChain)
 
+    res.setHeader(UPLOAD_REF_HEADER, transactionHash)
     return res.status(200).json({
       cid: computedCID,
       expiresAt,

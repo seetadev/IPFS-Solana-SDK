@@ -1,0 +1,45 @@
+name: Program Tests
+
+on:
+  pull_request:
+    paths:
+      - 'solana-programs/**'
+      - '.github/workflows/program.yml'
+  push:
+    branches: [main, dev]
+    paths:
+      - 'solana-programs/**'
+      - '.github/workflows/program.yml'
+
+env:
+  AGAVE_VERSION: v2.3.0
+
+jobs:
+  litesvm:
+    name: build-sbf + litesvm
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: solana-programs/programs/toju
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: solana-programs
+
+      - name: Install Agave CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -o agave.tar.bz2 \
+            "https://github.com/anza-xyz/agave/releases/download/${AGAVE_VERSION}/solana-release-x86_64-unknown-linux-gnu.tar.bz2"
+          tar -xjf agave.tar.bz2
+          echo "${{ runner.temp }}/solana-release/bin" >> "$GITHUB_PATH"
+
+      - name: Build program
+        run: cargo build-sbf -- --locked
+
+      - name: Run LiteSVM tests
+        run: cargo test --locked --test toju
