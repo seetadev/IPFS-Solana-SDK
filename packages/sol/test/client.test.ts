@@ -70,7 +70,9 @@ describe('Client endpoint selection', () => {
     assert.equal(calls[0].url, `${API}/pricing/sol`)
   })
 
-  it('maps a custom mainnet RPC URL to the production API', async () => {
+  // getEndpointForRpc also falls back to production for unknown URLs, so this
+  // only shows the result, not that the word mainnet was matched
+  it('sends a custom RPC URL without testnet, devnet or a local host to the production API', async () => {
     mockFetch(() => json({ price: 1 }))
     await new Client({
       environment: Environment.devnet,
