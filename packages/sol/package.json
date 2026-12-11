@@ -2,18 +2,25 @@
   "name": "@toju.network/sol",
   "version": "1.0.0",
   "type": "module",
+  "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
-    }
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "!dist/**/*.js.map"
+    "!dist/**/*.map"
   ],
   "scripts": {
     "build": "tsup src/index.ts --minify",
@@ -23,12 +30,16 @@
   },
   "repository": {
     "type": "git",
-    "directory": "packages/sol",
-    "url": "git+https://github.com/tojunetwork/afara.git"
+    "url": "git+https://github.com/seetadev/IPFS-Solana-SDK.git",
+    "directory": "packages/sol"
+  },
+  "homepage": "https://github.com/seetadev/IPFS-Solana-SDK/tree/main/packages/sol#readme",
+  "bugs": {
+    "url": "https://github.com/seetadev/IPFS-Solana-SDK/issues"
   },
   "keywords": [
     "solana",
-    "storacha",
+    "pinata",
     "typescript",
     "web3",
     "ipfs",
@@ -38,7 +49,7 @@
   ],
   "author": "toju.network",
   "license": "Apache-2.0",
-  "description": "Pay for storage with SOL on IPFS using Storacha's Hot storage network.",
+  "description": "Pay with SOL to store files on IPFS, pinned via Pinata.",
   "packageManager": "pnpm@10.11.0",
   "dependencies": {
     "@solana/kit": "^2.3.0",
