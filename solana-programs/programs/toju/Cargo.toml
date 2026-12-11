@@ -22,3 +22,11 @@ anchor-spl = "0.31.1"
 sha2 = "0.10.9"
 cid = "0.11"
 solana-security-txt = "1.1.2"
+
+[dev-dependencies]
+litesvm = "0.7.1"
+solana-instruction = "2.3"
+solana-keypair = "2.2"
+solana-signer = "2.2"
+solana-transaction = "2.2"
+solana-transaction-error = "2.2"
