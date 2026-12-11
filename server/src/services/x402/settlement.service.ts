@@ -152,11 +152,9 @@ export function createSettlementRecorder(
 }
 
 /**
- * onSettleFailure hook: the settle call itself failed (facilitator error or
- * timeout), so onAfterSettle never ran. The library passes only the payment
- * payload and requirements here, not the response, so there is no upload ref
- * to log. Logs only; returning nothing lets the library answer the client as
- * it would without this hook.
+ * onSettleFailure hook: settlement failed (the facilitator refused it, errored
+ * or timed out), so onAfterSettle never ran. Logs only; returning nothing lets
+ * the library answer the client as it would without this hook.
  */
 export async function reportSettlementError(context: SettleFailureContext) {
   const { error, requirements, paymentPayload } = context
@@ -170,6 +168,7 @@ export async function reportSettlementError(context: SettleFailureContext) {
     payTo: requirements?.payTo,
     amount: requirements?.amount,
     payer: authorization?.from,
+    uploadRef: getUploadRef(context.transportContext),
   })
   Sentry.captureException(error)
 }
