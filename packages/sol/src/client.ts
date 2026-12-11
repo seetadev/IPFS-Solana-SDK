@@ -1,6 +1,7 @@
 import { Connection, PublicKey } from '@solana/web3.js'
 import {
   DAY_TIME_IN_SECONDS,
+  ENDPOINTS,
   getEndpointForRpc,
   ONE_BILLION_LAMPORTS,
 } from './constants'
@@ -33,10 +34,43 @@ export function getRpcUrl(env: Environment): string {
     case Environment.devnet:
       return 'https://api.devnet.solana.com'
     case Environment.local:
-      return 'http://localhost:5040'
+      return 'http://127.0.0.1:8899'
     default:
       throw new Error(`Unsupported environment: ${env}`)
   }
+}
+
+function getApiForEnvironment(env: Environment): string | undefined {
+  switch (env) {
+    case Environment.mainnet:
+      return ENDPOINTS.production
+    case Environment.testnet:
+    case Environment.devnet:
+      return ENDPOINTS.staging
+    case Environment.local:
+      return ENDPOINTS.local
+    default:
+      return undefined
+  }
+}
+
+let warnedGuessedEndpoint = false
+
+/**
+ * Picks the toju API: explicit `endpoint`, then `environment`, then a guess
+ * from the RPC URL (warns once per process).
+ */
+function resolveApiEndpoint(options: ClientOptions, rpcUrl: string): string {
+  if (options.endpoint) return options.endpoint
+  const fromEnvironment = getApiForEnvironment(options.environment)
+  if (fromEnvironment) return fromEnvironment
+  if (!warnedGuessedEndpoint) {
+    warnedGuessedEndpoint = true
+    console.warn(
+      '@toju.network/sol: no known environment was given, so the API endpoint was guessed from the RPC URL. Pass `endpoint` to set it explicitly.',
+    )
+  }
+  return getEndpointForRpc(rpcUrl)
 }
 
 export interface ClientOptions {
@@ -75,7 +109,7 @@ export class Client {
 
   constructor(options: ClientOptions) {
     this.rpcUrl = options.rpcUrl || getRpcUrl(options.environment)
-    this.apiEndpoint = options.endpoint || getEndpointForRpc(this.rpcUrl)
+    this.apiEndpoint = resolveApiEndpoint(options, this.rpcUrl)
   }
 
   /**

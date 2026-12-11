@@ -1,4 +1,4 @@
-const ENDPOINTS = {
+export const ENDPOINTS = {
   local: 'http://localhost:5040',
   staging: 'https://staging-api.toju.network',
   production: 'https://api.toju.network',

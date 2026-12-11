@@ -110,7 +110,7 @@ const client = useUpload(Environment.mainnet);
 </CodeGroup>
 
 <Warning>
-  Always use `testnet` or `devnet` for development. Only use `mainnet` for production with real tokens.
+  Use `testnet` for development, since staging runs on Solana testnet. Only use `mainnet` for production with real tokens.
 </Warning>
 
 ## Core Methods
@@ -158,6 +158,17 @@ The environment parameter determines which Solana network to use:
 - `devnet`: Local development
 - `testnet`: Public testing with test SOL
 - `mainnet`: Production with real SOL
+
+### RPC and API per environment
+
+| `Environment` | Solana RPC | toju API |
+| --- | --- | --- |
+| `mainnet` | `https://api.mainnet-beta.solana.com` | `https://api.toju.network` |
+| `testnet` | `https://api.testnet.solana.com` | `https://staging-api.toju.network` |
+| `devnet` | `https://api.devnet.solana.com` | `https://staging-api.toju.network` |
+| `local` | `http://127.0.0.1:8899` (local validator) | `http://localhost:5040` |
+
+The API comes from `endpoint` if you pass it, otherwise from `environment`. A custom `rpcUrl` changes only the RPC, not the API. Staging runs on Solana testnet, so `devnet` currently also points at staging, which will not see devnet transactions. Use `testnet` with staging.
 
 ### Custom RPC URL (Optional)
 
