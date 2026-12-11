@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import { gatewayUrl } from '../services/storage/pinata.service.js'
 import { PaginationContext } from '../types.js'
+import { getNewStorageExpirationDate } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
 import { db } from './db.js'
 import { transaction, uploads } from './schema.js'
@@ -95,7 +96,7 @@ export const getUserHistory = async (
 const getUploadsNeedingWarning = async (daysUntilExpiration: number = 7) => {
   try {
     const targetDate = new Date()
-    targetDate.setDate(targetDate.getDate() + daysUntilExpiration)
+    targetDate.setUTCDate(targetDate.getUTCDate() + daysUntilExpiration)
     const targetDateString = targetDate.toISOString().split('T')[0]
 
     const results = await db
@@ -251,13 +252,10 @@ export const renewStorageDuration = async (cid: string, duration: number) => {
 
     const deposit = existingUpload[0]
 
-    const uploadExpirationDate = deposit.expiresAt
-      ? new Date(deposit.expiresAt)
-      : new Date()
-    const today = new Date()
-    const baseDate = uploadExpirationDate > today ? uploadExpirationDate : today
-    baseDate.setUTCDate(baseDate.getDate() + duration)
-    const newStorageExpirationDate = baseDate.toISOString().split('T')[0]
+    const newStorageExpirationDate = getNewStorageExpirationDate(
+      deposit.expiresAt ?? '',
+      duration,
+    )
 
     const newDuration = deposit.durationDays + duration
     const deposits = await db
