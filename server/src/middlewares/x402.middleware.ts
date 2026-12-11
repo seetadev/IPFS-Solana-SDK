@@ -1,5 +1,9 @@
 import { facilitator as cdpFacilitator } from '@coinbase/x402'
-import { HTTPFacilitatorClient, x402ResourceServer } from '@x402/core/server'
+import {
+  HTTPFacilitatorClient,
+  type HTTPRequestContext,
+  x402ResourceServer,
+} from '@x402/core/server'
 import { ExactEvmScheme } from '@x402/evm/exact/server'
 import { paymentMiddleware } from '@x402/express'
 import { eq } from 'drizzle-orm'
@@ -33,6 +37,26 @@ async function saveSettledUpload(settled: SettledUpload) {
   return rows.length
 }
 
+/**
+ * The price POST /upload/agent charges, as an x402 dollar string.
+ * GET /pricing/quote?chain=base uses the same helper, so the two agree.
+ */
+export async function agentRoutePrice(context: HTTPRequestContext) {
+  const sizeParam = context.adapter.getQueryParam?.('size')
+  const durationParam = context.adapter.getQueryParam?.('duration')
+  const size = parseInt(
+    (Array.isArray(sizeParam) ? sizeParam[0] : sizeParam) || '0',
+    10,
+  )
+  const duration = parseInt(
+    (Array.isArray(durationParam) ? durationParam[0] : durationParam) || '1',
+    10,
+  )
+  const { ratePerBytePerDay } = await getPricingConfig()
+  const costUSD = getAgentPriceInUSD(size, ratePerBytePerDay, duration)
+  return `$${costUSD.toFixed(6)}`
+}
+
 let agentPaymentMiddleware: ReturnType<typeof paymentMiddleware> | null = null
 
 if (!payTo) {
@@ -63,28 +87,7 @@ if (!payTo) {
             scheme: 'exact',
             network: BASE_NETWORK,
             payTo,
-            price: async (context) => {
-              const sizeParam = context.adapter.getQueryParam?.('size')
-              const durationParam = context.adapter.getQueryParam?.('duration')
-              const size = parseInt(
-                (Array.isArray(sizeParam) ? sizeParam[0] : sizeParam) || '0',
-                10,
-              )
-              const duration = parseInt(
-                (Array.isArray(durationParam)
-                  ? durationParam[0]
-                  : durationParam) || '1',
-                10,
-              )
-              const { ratePerBytePerDay } = await getPricingConfig()
-              // GET /pricing/quote?chain=base uses the same helper
-              const costUSD = getAgentPriceInUSD(
-                size,
-                ratePerBytePerDay,
-                duration,
-              )
-              return `$${costUSD.toFixed(6)}`
-            },
+            price: agentRoutePrice,
           },
         },
       },

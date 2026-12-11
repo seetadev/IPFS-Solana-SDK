@@ -1,3 +1,4 @@
+import type { HTTPRequestContext } from '@x402/core/server'
 import type { Request, Response } from 'express'
 import {
   getAgentPriceInUSD,
@@ -16,6 +17,7 @@ const { getQuoteForFileUpload, parseQuoteChain } = await import(
 const { GetQuoteForFileUpload } = await import(
   '../controllers/pricing.controller.js'
 )
+const { agentRoutePrice } = await import('../middlewares/x402.middleware.js')
 
 const RATE = 0.000_000_01
 const MIN_DAYS = 7
@@ -26,11 +28,18 @@ const realFetch = globalThis.fetch
 let fetchCalls = 0
 
 beforeAll(() => {
+  // one row that answers both the quote's and getPricingConfig's queries
   const rows = [
-    { MINIMUM_DURATION_UNIT: MIN_DAYS, RATE_PER_BYTE_PER_UNIT: RATE },
+    {
+      MINIMUM_DURATION_UNIT: MIN_DAYS,
+      RATE_PER_BYTE_PER_UNIT: RATE,
+      minDurationDays: MIN_DAYS,
+      ratePerBytePerDay: RATE,
+    },
   ]
   ;(db as unknown as { select: unknown }).select = () => ({
-    from: async () => rows,
+    from: () =>
+      Object.assign(Promise.resolve(rows), { limit: async () => rows }),
   })
   globalThis.fetch = (async () => {
     fetchCalls++
@@ -92,6 +101,14 @@ describe('parseQuoteChain', () => {
   })
 })
 
+const routeContext = (size: number, days: number) =>
+  ({
+    adapter: {
+      getQueryParam: (name: string) =>
+        name === 'size' ? String(size) : String(days),
+    },
+  }) as unknown as HTTPRequestContext
+
 describe('getQuoteForFileUpload on the agent chains', () => {
   const cases: [number, number][] = [
     [1_000_000, 30],
@@ -108,10 +125,9 @@ describe('getQuoteForFileUpload on the agent chains', () => {
           durationInUnits: days,
           chain,
         })
-        const charged = getAgentPriceInUSD(size, RATE, days)
-        expect(quote.totalCost).toBe(charged)
-        // the route charges `$${price.toFixed(6)}`; the client prints the same
-        expect(quote.totalCost.toFixed(6)).toBe(charged.toFixed(6))
+        // what POST /upload/agent actually charges for the same request
+        const charged = await agentRoutePrice(routeContext(size, days))
+        expect(`$${quote.totalCost.toFixed(6)}`).toBe(charged)
         expect(quote.effectiveDuration).toBe(days)
         expect(fetchCalls).toBe(0)
       })
