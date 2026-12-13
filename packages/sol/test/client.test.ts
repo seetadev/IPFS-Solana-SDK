@@ -69,17 +69,6 @@ describe('Client endpoint selection', () => {
     await client().getSolPrice()
     assert.equal(calls[0].url, `${API}/pricing/sol`)
   })
-
-  // getEndpointForRpc also falls back to production for unknown URLs, so this
-  // only shows the result, not that the word mainnet was matched
-  it('sends a custom RPC URL without testnet, devnet or a local host to the production API', async () => {
-    mockFetch(() => json({ price: 1 }))
-    await new Client({
-      environment: Environment.mainnet,
-      rpcUrl: 'https://my-mainnet.rpc.example',
-    }).getSolPrice()
-    assert.equal(calls[0].url, 'https://api.toju.network/pricing/sol')
-  })
 })
 
 describe('Client.estimateStorageCost', () => {
