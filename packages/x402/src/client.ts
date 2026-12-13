@@ -1,3 +1,4 @@
+import { isTransactionSigner } from '@solana/kit'
 import { ExactEvmScheme } from '@x402/evm/exact/client'
 import { ExactSvmScheme } from '@x402/svm/exact/client'
 import { wrapFetchWithPayment, x402Client } from '@x402/fetch'
@@ -45,7 +46,11 @@ function assertValidOptions(options: AgentClientOptions) {
       `environment must be 'mainnet' or 'sepolia', got ${JSON.stringify(environment)}`,
     )
   if (chain === 'solana') {
-    if (!signer)
+    if (
+      typeof signer !== 'object' ||
+      signer === null ||
+      !isTransactionSigner(signer as Parameters<typeof isTransactionSigner>[0])
+    )
       throw new Error(
         "chain 'solana' needs a signer (a @solana/kit TransactionSigner)",
       )
