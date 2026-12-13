@@ -74,7 +74,7 @@ Edit `.env` and fill in:
 - Storacha keys
 - Admin keypair from script output
 
-To use the local validator (`Environment.local` in `@toju.network/sol`), also set `SOLANA_RPC_URL=http://127.0.0.1:8899` in `.env`. The server defaults to Solana testnet and sets up the storage program's config on the cluster it is pointed at, so without it the program on the local validator is never initialized and the deposit transaction fails with `AccountNotInitialized`.
+To use the local validator (`Environment.local` in `@toju.network/sol`), also set `SOLANA_RPC_URL=http://127.0.0.1:8899` and `PORT=5040` in `.env` (the SDK's local API endpoint is `http://localhost:5040`; the server otherwise listens on 3000, which the UI dev server also uses). The server defaults to Solana testnet and sets up the storage program's config on the cluster it is pointed at, so without it the program on the local validator is never initialized and the deposit transaction fails with `AccountNotInitialized`.
 
 ## Start Development Servers
 
