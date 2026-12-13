@@ -115,6 +115,7 @@ describe('getQuoteForFileUpload on the agent chains', () => {
     [10_000, 3],
     [1, 1],
     [5_000_000_000, 365],
+    [123_457, 1], // $0.00123457, charged as $0.001235
   ]
 
   for (const chain of ['base', 'solana'] as const)
@@ -127,7 +128,7 @@ describe('getQuoteForFileUpload on the agent chains', () => {
         })
         // what POST /upload/agent actually charges for the same request
         const charged = await agentRoutePrice(routeContext(size, days))
-        expect(`$${quote.totalCost.toFixed(6)}`).toBe(charged)
+        expect(quote.totalCost).toBe(Number(charged.slice(1)))
         expect(quote.effectiveDuration).toBe(days)
         expect(fetchCalls).toBe(0)
       })
