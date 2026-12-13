@@ -360,7 +360,8 @@ console.log(`Renewed ${results.filter(r => r.success).length} of ${cids.length} 
 Track renewal transactions:
 
 ```typescript
-// After renewal (throws on failure)
+// After renewal. It throws if sending fails; success: true does not prove
+// the transaction succeeded (see Response above)
 const result = await client.renewStorageDuration({...});
 
 if (result.success) {

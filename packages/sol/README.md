@@ -149,7 +149,7 @@ const result = await client.renewStorageDuration({
 });
 ```
 
-`getStorageRenewalCost` returns `null` if the quote request fails. `renewStorageDuration` throws on failure.
+`getStorageRenewalCost` returns `null` if the quote request fails. `renewStorageDuration` throws if the renewal request, signing or sending fails, but it does not check that the transaction succeeded or that the server recorded the renewal, so `success: true` alone does not prove the renewal landed.
 
 Renewal keeps the same CID — existing links stay valid.
 

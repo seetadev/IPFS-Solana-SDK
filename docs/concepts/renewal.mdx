@@ -227,7 +227,8 @@ if (quote) {
   console.log(`Cost: ${quote.costInSOL} SOL`);
 }
 
-// Proceed with renewal (duration is in days; throws on failure)
+// Proceed with renewal (duration is in days). It throws if the request,
+// signing or sending fails, but success: true does not prove the renewal landed.
 const result = await client.renewStorageDuration({
   cid,
   duration: 30,
