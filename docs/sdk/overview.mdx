@@ -95,7 +95,7 @@ function MyComponent() {
 ```
 
 <Note>
-  `useUpload(environment, endpoint?, rpcUrl?)` is a plain factory, not a React hook. It returns a new `Client` every time you call it, so create the client once (for example at module level) instead of on every render. `new Client({ environment, endpoint, rpcUrl })` is equivalent.
+  `useUpload(environment, endpoint?, rpcUrl?)` is a plain factory, not a React hook. It returns a new `Client` every time you call it, so create the client once instead of on every render. Its `use` prefix makes the `react-hooks/rules-of-hooks` lint rule reject calls outside a component, so at module level use the equivalent `new Client({ environment, endpoint, rpcUrl })`.
 </Note>
 
 ## Environment Types
