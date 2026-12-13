@@ -184,12 +184,16 @@ describe('Client.getStorageRenewalCost', () => {
 describe('Client.createDeposit', () => {
   it('returns success false with the error when the deposit API fails', async () => {
     mockFetch(() => json({}, 500))
+    let signed = 0
 
     const result = await client().createDeposit({
       payer: new PublicKey(ADDRESS),
       file: [file(10)],
       durationDays: 7,
-      signTransaction: async (tx) => tx,
+      signTransaction: async (tx) => {
+        signed++
+        return tx
+      },
     })
 
     assert.equal(calls.length, 1)
@@ -200,5 +204,6 @@ describe('Client.createDeposit', () => {
     assert.equal(form.get('publicKey'), ADDRESS)
     assert.equal(result.success, false)
     assert.equal(result.error, 'Failed to get deposit instructions')
+    assert.equal(signed, 0, 'the wallet is not asked to sign')
   })
 })
