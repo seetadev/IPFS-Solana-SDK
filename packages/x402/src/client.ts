@@ -55,6 +55,8 @@ function assertValidOptions(options: AgentClientOptions) {
         "chain 'solana' needs a signer (a @solana/kit TransactionSigner)",
       )
   } else if (chain === undefined || chain === 'base') {
+    if (chain === undefined && signer !== undefined)
+      throw new Error("a signer needs chain: 'solana' (Base uses a privateKey)")
     if (typeof privateKey !== 'string' || !privateKey.startsWith('0x'))
       throw new Error("chain 'base' needs a 0x-prefixed privateKey")
   } else {
