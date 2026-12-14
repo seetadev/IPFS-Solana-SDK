@@ -19,7 +19,8 @@
     "build": "tsup src/index.ts --minify",
     "dev": "pnpm build --watch",
     "pack:local": "pnpm build && pnpm pack",
-    "knip": "knip"
+    "knip": "knip",
+    "test": "node --import tsx --test test/*.test.ts"
   },
   "repository": {
     "type": "git",

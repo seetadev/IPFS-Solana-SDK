@@ -38,7 +38,8 @@
   "scripts": {
     "build": "tsup src/index.ts --minify",
     "dev": "pnpm build --watch",
-    "knip": "knip"
+    "knip": "knip",
+    "test": "node --import tsx --test test/*.test.ts"
   },
   "author": "toju.network",
   "packageManager": "pnpm@10.11.0",
