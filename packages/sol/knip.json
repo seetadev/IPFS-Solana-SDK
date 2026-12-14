@@ -3,5 +3,5 @@
   "entry": ["src/index.ts"],
   "project": ["src/**/*.ts"],
   "ignore": ["src/**/*.test.ts", "dist/**", "node_modules/**"],
-  "ignoreDependencies": ["standard-version"]
+  "ignoreDependencies": ["standard-version", "tsx"]
 }
