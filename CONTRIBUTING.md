@@ -94,11 +94,19 @@ If rate-limited, retry after a few seconds. Max is 5 SOL per request.
 
 ### Database Setup
 
-We use [Neon](https://neon.tech) for PostgreSQL. Each contributor should set up their own instance.
+The server needs a PostgreSQL database. Each contributor should set up their own instance. Any of these works:
 
-1. Create a free account at [neon.tech](https://neon.tech)
-2. Create a new project (e.g., `toju-local-dev`)
-3. Copy your connection string from the dashboard
+- **[Neon](https://neon.tech)** (what staging and production use): create a project (e.g., `toju-local-dev`) and copy its connection string.
+- **[Supabase](https://supabase.com)**: create a project, open **Connect**, and copy a connection string. The direct connection (port 5432) and the transaction pooler (port 6543) both work.
+- **Any other Postgres**, for example a local container: `docker run -d -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17`, then use `postgresql://postgres:postgres@localhost:5432/postgres`.
+
+The server talks to Neon over Neon's HTTP driver and to everything else over [postgres.js](https://github.com/porsager/postgres); it picks one from the `DATABASE_URL` host. Then create the tables and the config row:
+
+```bash
+cd server
+pnpm db:migrate
+pnpm db:seed
+```
 
 ### Environment Variables
 
@@ -109,7 +117,7 @@ cp .env.example .env
 ```
 
 Fill in your `.env`:
-- `DATABASE_URL` - Neon connection string
+- `DATABASE_URL` - Postgres connection string (Neon, Supabase or any Postgres)
 - `RESEND_API_KEY` - Get from [resend.com](https://resend.com)
 - `BTRSTACK_SOURCE_TOKEN` / `BTRSTACK_SOURCE_ID` - For Betterstack logging
 - `ADMIN_KEYPAIR` - Output from generate-admin-key.sh
