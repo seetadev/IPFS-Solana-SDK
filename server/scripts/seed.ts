@@ -48,7 +48,7 @@ async function seedConfig() {
     await db.insert(configTable).values({
       id: 1,
       adminKey: adminPublicKey,
-      ratePerBytePerDay: 3000000000.0, // 0.000000000003 USD rate (explicit float)
+      ratePerBytePerDay: 3e-12, // USD per byte per day
       minDurationDays: 7,
       withdrawalWallet: withdrawalWallet,
     })
