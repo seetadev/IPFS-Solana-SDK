@@ -1,7 +1,7 @@
-import { neon } from '@neondatabase/serverless'
 import { config } from 'dotenv'
 import { readdir, readFile } from 'fs/promises'
 import path from 'path'
+import postgres from 'postgres'
 
 const env = process.argv[2] || 'staging'
 const envFile = env === 'production' ? '.env.prod' : '.env'
@@ -16,7 +16,9 @@ if (!process.env.DATABASE_URL) {
   process.exit(1)
 }
 
-const sql = neon(process.env.DATABASE_URL)
+// postgres.js for every host, Neon included: with Neon's HTTP driver,
+// sql.unsafe() only builds a fragment, so awaiting it ran nothing
+const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1 })
 
 const main = async () => {
   try {
@@ -94,6 +96,8 @@ const main = async () => {
   } catch (error) {
     console.error('Error during migration:', error)
     process.exit(1)
+  } finally {
+    await sql.end()
   }
 }
 
