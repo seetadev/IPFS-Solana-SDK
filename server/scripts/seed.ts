@@ -1,13 +1,9 @@
-import { neon } from '@neondatabase/serverless'
 import { Keypair } from '@solana/web3.js'
 import dotenv from 'dotenv'
-import { drizzle } from 'drizzle-orm/neon-http'
+import { db } from '../src/db/db.js'
 import { configTable } from '../src/db/schema.js'
 
 dotenv.config()
-
-const sql = neon(process.env.DATABASE_URL!)
-const db = drizzle({ client: sql })
 
 async function seedConfig() {
   try {
