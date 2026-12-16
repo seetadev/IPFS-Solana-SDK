@@ -28,8 +28,10 @@ We provide separate SDK packages per chain. Pick the one that matches your payme
     **Wallet libraries used in the examples:**
 
     ```bash
-    pnpm add @solana/wallet-adapter-react @solana/web3.js
+    pnpm add @solana/wallet-adapter-react @solana/web3.js@^1
     ```
+
+    `@toju.network/sol` uses `@solana/web3.js` 1.x. Without the `@^1`, `pnpm add` now installs 3.x, and its `PublicKey` and `Transaction` types don't match the SDK's.
 
     <Info>
       Works with any Solana wallet adapter (Phantom, Solflare, Ledger, etc.)
