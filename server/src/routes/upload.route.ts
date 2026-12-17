@@ -23,6 +23,11 @@ uploadsRouter.post(
   uploadsController.depositUsdFC,
 )
 uploadsRouter.post(
+  '/deposit-stripe',
+  upload.fields([{ name: 'file' }]),
+  uploadsController.depositStripe,
+)
+uploadsRouter.post(
   '/file',
   uploadLimiter,
   upload.single('file'),
