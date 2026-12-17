@@ -36,7 +36,7 @@ export const sendBatchExpirationWarningEmail = async (
   try {
     const count = uploads.length
     const cids = uploads.map((u) => u.contentCid).join(',')
-    const response = await resend.emails.send({
+    const { data, error } = await resend.emails.send({
       from: EMAIL_CONFIG.promulgator
         ? `${EMAIL_CONFIG.promulgator} <${EMAIL_CONFIG.from}>`
         : EMAIL_CONFIG.from,
@@ -47,7 +47,16 @@ export const sendBatchExpirationWarningEmail = async (
       text: getBatchExpirationWarningEmailText(uploads, cids),
     })
 
-    return { success: true, data: response }
+    // the SDK resolves API errors (bad key, rate limit) instead of throwing
+    if (error) {
+      logger.error('Resend rejected batch expiration warning email', {
+        error: error.message,
+        name: error.name,
+      })
+      return { success: false, error: error.message }
+    }
+
+    return { success: true, data }
   } catch (error) {
     logger.error('Failed to send batch expiration warning email', {
       error: error instanceof Error ? error.message : String(error),
