@@ -1,6 +1,12 @@
 import type { NextFunction, Request, Response } from 'express'
 import { getPricingConfig } from '../utils/pricing.js'
 
+/**
+ * Largest file POST /upload/agent takes. multer holds the whole file in
+ * memory, so this bounds one upload's memory; raise it if agents need more.
+ */
+export const MAX_AGENT_FILE_BYTES = 1024 ** 3 // 1 GiB
+
 type AgentQuery = { size: number; duration: number } | { message: string }
 
 const positiveInt = (value: unknown) =>
@@ -23,6 +29,8 @@ export const parseAgentQuery = (
   const size = positiveInt(query.size)
   if (size === null)
     return { message: '"size" must be a positive number of bytes' }
+  if (size > MAX_AGENT_FILE_BYTES)
+    return { message: `"size" must be at most ${MAX_AGENT_FILE_BYTES} bytes` }
   const duration = positiveInt(query.duration)
   if (duration === null)
     return { message: '"duration" must be a positive number of days' }
@@ -35,7 +43,8 @@ export const parseAgentQuery = (
 
 /**
  * Runs before the x402 payment middleware, so a bad size or duration gets a
- * 400 instead of a payment request priced from it.
+ * 400 instead of a payment request priced from it. Leaves the parsed values
+ * in `res.locals.agentQuery` for the upload limit.
  */
 export const validateAgentQuery = async (
   req: Request,
@@ -50,5 +59,6 @@ export const validateAgentQuery = async (
   }
   if ('message' in parsed)
     return res.status(400).json({ message: parsed.message })
+  res.locals.agentQuery = parsed
   next()
 }

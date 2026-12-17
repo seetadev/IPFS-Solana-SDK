@@ -1,4 +1,4 @@
-import express from 'express'
+import express, { type RequestHandler } from 'express'
 import multer from 'multer'
 import * as agentController from '../controllers/agent.controller.js'
 import * as uploadsController from '../controllers/upload.controller.js'
@@ -7,6 +7,22 @@ import { uploadLimiter } from '../middlewares/rate-limit.middleware.js'
 import { agentPaymentMiddleware } from '../middlewares/x402.middleware.js'
 
 const upload = multer()
+
+// x402 priced the request from the size validateAgentQuery checked, so buffer
+// no more than that, one file. busboy reports the limit once a file reaches
+// it, so allow one byte more.
+const agentUpload: RequestHandler = (req, res, next) =>
+  multer({
+    limits: { fileSize: (res.locals.agentQuery?.size ?? 0) + 1, files: 1 },
+  }).single('file')(req, res, (err) => {
+    if (!(err instanceof multer.MulterError)) return next(err)
+    return res.status(400).json({
+      message:
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'File is larger than the "size" that was paid for'
+          : err.message,
+    })
+  })
 
 export const uploadsRouter = express.Router()
 
@@ -42,8 +58,4 @@ uploadsRouter.get('/history', uploadsController.getUploadHistory)
 uploadsRouter.post('/confirm', uploadsController.confirmUpload)
 uploadsRouter.post('/fil/verify-payment', uploadsController.verifyUsdFcPayment)
 
-uploadsRouter.post(
-  '/agent',
-  upload.single('file'),
-  agentController.uploadAgentFile,
-)
+uploadsRouter.post('/agent', agentUpload, agentController.uploadAgentFile)
