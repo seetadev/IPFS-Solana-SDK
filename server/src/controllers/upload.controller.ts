@@ -602,7 +602,8 @@ export const confirmUpload = async (req: Request, res: Response) => {
     if (existing[0].transactionHash)
       return res.status(409).json({
         message: 'This upload has already been confirmed',
-        deposit: existing[0],
+        // confirm is unauthenticated: keep the notification email out
+        deposit: { ...existing[0], userEmail: undefined },
       })
 
     const [confirmedUpload] = await db
@@ -683,7 +684,8 @@ export const verifyUsdFcPayment = async (req: Request, res: Response) => {
     if (existing[0].transactionHash)
       return res.status(409).json({
         message: 'This upload has already been confirmed',
-        deposit: existing[0],
+        // confirm is unauthenticated: keep the notification email out
+        deposit: { ...existing[0], userEmail: undefined },
       })
 
     const config = await db.select().from(configTable)
