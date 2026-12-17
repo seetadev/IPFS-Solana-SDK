@@ -156,10 +156,16 @@ export class Client {
     }
   }
 
-  async getUserUploadHistory(userAddress: string, page: number, limit: number) {
+  async getUserUploadHistory(
+    userAddress: string,
+    page: number,
+    limit: number,
+    accessToken?: string,
+  ) {
     const response = await getUserUploadHistory(userAddress, this.apiEndpoint, {
       page,
       limit,
+      accessToken,
     })
     return response
   }

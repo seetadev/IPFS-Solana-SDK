@@ -127,6 +127,20 @@ describe('getUserUploadHistory', () => {
     )
   })
 
+  it('sends the access token as a Bearer header when given', async () => {
+    mockFetch(() => json({ data: [] }))
+    await client().getUserUploadHistory(ADDRESS, 1, 20, 'jwt-token')
+    const headers = calls[0].init?.headers as Record<string, string>
+    assert.equal(headers.Authorization, 'Bearer jwt-token')
+  })
+
+  it('sends no Authorization header without a token', async () => {
+    mockFetch(() => json({ data: [] }))
+    await getUserUploadHistory(ADDRESS, API)
+    const headers = calls[0].init?.headers as Record<string, string>
+    assert.equal(headers.Authorization, undefined)
+  })
+
   it('defaults page to 1 and limit to 20', async () => {
     mockFetch(() => json({ data: [] }))
     await getUserUploadHistory(ADDRESS, API)
