@@ -618,6 +618,8 @@ export const confirmUpload = async (req: Request, res: Response) => {
       transactionType: 'initial_deposit',
       amountInLamports: confirmedUpload.depositAmount,
       durationDays: confirmedUpload.durationDays,
+      paymentChain: 'sol',
+      paymentToken: 'SOL',
     })
 
     const url = gatewayUrl(
@@ -717,6 +719,8 @@ export const verifyUsdFcPayment = async (req: Request, res: Response) => {
       transactionType: 'initial_deposit',
       amountInLamports: confirmedUpload.depositAmount,
       durationDays: confirmedUpload.durationDays,
+      paymentChain: 'fil',
+      paymentToken: 'USDFC',
     })
 
     return res.status(200).json({
