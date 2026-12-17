@@ -273,7 +273,14 @@ export async function renewStorageTxn(
 
   const signed = await signTransaction(transaction)
   const signature = await connection.sendRawTransaction(signed.serialize())
-  await connection.confirmTransaction(signature, 'confirmed')
+  const confirmation = await connection.confirmTransaction(
+    signature,
+    'confirmed',
+  )
+  if (confirmation.value.err)
+    throw new Error(
+      `Renewal transaction ${signature} failed: ${JSON.stringify(confirmation.value.err)}`,
+    )
 
   const confirmRenewalTx = await fetch(
     `${apiEndpoint}/storage/confirm-renewal`,
@@ -288,8 +295,12 @@ export async function renewStorageTxn(
     },
   )
 
-  if (!confirmRenewalTx.ok) console.error('Failed to confirm renewal')
   const confirmationData = await confirmRenewalTx.json().catch(() => ({}))
+  // the renewal was paid on-chain; keep the signature so it can be retried
+  if (!confirmRenewalTx.ok)
+    throw new Error(
+      `Renewal ${signature} was paid but the server did not record it: ${confirmationData?.message || confirmRenewalTx.status}`,
+    )
 
   return {
     success: true,
