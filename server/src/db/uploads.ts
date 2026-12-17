@@ -235,15 +235,23 @@ export const batchUpdateWarningSentAt = async (depositIds: number[]) => {
  *
  * @param cid - CID of the upload/deposit to renew
  * @param duration - Number of additional days to extend storage for.
+ * @param verified - the row the renewal was verified against; when given, the
+ * update only applies if that row is still unchanged (returns null otherwise)
  * @returns Updated uplaod information
  */
-export const renewStorageDuration = async (cid: string, duration: number) => {
+export const renewStorageDuration = async (
+  cid: string,
+  duration: number,
+  verified?: typeof uploads.$inferSelect,
+) => {
   try {
-    const existingUpload = await db
-      .select()
-      .from(uploads)
-      .where(eq(uploads.contentCid, cid))
-      .limit(1)
+    const existingUpload = verified
+      ? [verified]
+      : await db
+          .select()
+          .from(uploads)
+          .where(eq(uploads.contentCid, cid))
+          .limit(1)
 
     if (!existingUpload || existingUpload.length === 0) {
       logger.warn('File upload with CID does not exist', { cid })
@@ -266,7 +274,16 @@ export const renewStorageDuration = async (cid: string, duration: number) => {
         warningSentAt: null,
         expiresAt: newStorageExpirationDate,
       })
-      .where(eq(uploads.contentCid, cid))
+      .where(
+        verified
+          ? // compare-and-set: only the row that was checked on chain, unchanged
+            and(
+              eq(uploads.id, verified.id),
+              eq(uploads.depositKey, verified.depositKey),
+              eq(uploads.durationDays, verified.durationDays),
+            )
+          : eq(uploads.contentCid, cid),
+      )
       .returning()
 
     return deposits[0] || null

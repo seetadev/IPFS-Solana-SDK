@@ -19,6 +19,7 @@ import {
 } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
+import { verifyDeposit } from '../utils/solana/deposit-pda.js'
 import { createStorageRenewalTransaction } from './solana.controller.js'
 
 /**
@@ -186,7 +187,8 @@ export const renewStorage = async (req: Request, res: Response) => {
 }
 
 /**
- * Confirm storage duration renewal
+ * Confirm storage duration renewal once the deposit on chain covers the new
+ * total duration and the given transaction touched it (see verifyDeposit).
  */
 export const confirmStorageRenewal = async (req: Request, res: Response) => {
   try {
@@ -197,22 +199,56 @@ export const confirmStorageRenewal = async (req: Request, res: Response) => {
         message: 'CID, transactionHash, and duration are required',
       })
 
-    const updated = await renewStorageDuration(cid, parseInt(duration, 10))
-
-    if (!updated)
-      return res.status(404).json({
-        message: 'Failed to update storage duration',
+    const days = Number(duration)
+    if (!Number.isInteger(days) || days <= 0)
+      return res.status(400).json({
+        message: 'Duration must be a whole number of days',
       })
 
-    const days = parseInt(duration, 10)
+    const [row] = await db
+      .select()
+      .from(uploads)
+      .where(eq(uploads.contentCid, cid))
+      .limit(1)
+    if (!row)
+      return res.status(404).json({
+        message: 'Upload not available',
+      })
+
+    // extend_storage_duration adds `days` to the deposit's duration_days on chain
+    const problem = await verifyDeposit(
+      {
+        wallet: row.depositKey,
+        cid,
+        fileSize: row.fileSize ?? 0,
+        durationDays: row.durationDays + days,
+        amount: row.depositAmount,
+      },
+      transactionHash,
+    )
+    if (problem)
+      return res.status(400).json({
+        message: `Renewal could not be verified on chain: ${problem}`,
+      })
+
     const { ratePerBytePerDay } = await getPricingConfig()
     const solPrice = await getSolPrice()
     const amountInLamports = getAmountInLamportsFromUSD(
-      Number(updated.fileSize),
+      Number(row.fileSize),
       ratePerBytePerDay,
       days,
       solPrice,
     )
+
+    // Compare-and-set on the verified row: if it changed since the check (for
+    // example a parallel confirm with the same signature already added the
+    // days), nothing is updated and the request is refused.
+    const updated = await renewStorageDuration(cid, days, row)
+
+    if (!updated)
+      return res.status(409).json({
+        message: 'Upload changed while confirming the renewal, try again',
+      })
 
     // Add renewal transaction to audit trail
     await saveTransaction({
