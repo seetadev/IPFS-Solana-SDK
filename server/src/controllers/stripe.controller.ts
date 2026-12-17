@@ -35,6 +35,9 @@ export const stripeWebhook = async (req: Request, res: Response) => {
       and(
         eq(uploads.id, paid.uploadId),
         eq(uploads.contentCid, paid.cid),
+        eq(uploads.checkoutSessionId, paid.sessionId),
+        eq(uploads.depositKey, paid.depositKey),
+        eq(uploads.durationDays, paid.durationDays),
         eq(uploads.paymentChain, 'stripe'),
         eq(uploads.depositAmount, paid.amountCents),
         isNull(uploads.transactionHash),

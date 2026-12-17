@@ -31,7 +31,39 @@ type PaidCheckout = {
   sessionId: string
   uploadId: number
   cid: string
+  depositKey: string
+  durationDays: number
   amountCents: number
+}
+
+/**
+ * A pending row may get a new Checkout Session only from the payer who
+ * created it, and only if it is an unpaid card deposit. Anything else would
+ * let one caller overwrite an upload another caller is paying for.
+ */
+export const canRestartCheckout = (
+  row: {
+    depositKey: string
+    paymentChain: string | null
+    transactionHash: string | null
+  },
+  userAddress: string,
+) =>
+  row.transactionHash === null &&
+  row.paymentChain === 'stripe' &&
+  row.depositKey === userAddress
+
+/**
+ * Expires the row's previous Checkout Session so it can no longer be paid.
+ * Returns false if it was already paid (its webhook may still be on the way).
+ */
+export const closePreviousCheckout = async (sessionId: string) => {
+  if (!stripe) throw new Error('Stripe is not configured')
+  const session = await stripe.checkout.sessions.retrieve(sessionId)
+  if (session.status === 'complete') return false
+  if (session.status === 'open')
+    await stripe.checkout.sessions.expire(sessionId)
+  return true
 }
 
 /**
@@ -44,6 +76,8 @@ export const getPaidCheckout = (event: Stripe.Event): PaidCheckout | null => {
   const session = event.data.object
   const uploadId = Number(session.metadata?.upload_id)
   const cid = session.metadata?.cid
+  const depositKey = session.metadata?.deposit_key
+  const durationDays = Number(session.metadata?.duration_days)
   const chargeCents = Number(session.metadata?.charge_cents)
 
   if (
@@ -51,6 +85,8 @@ export const getPaidCheckout = (event: Stripe.Event): PaidCheckout | null => {
     session.currency !== 'usd' ||
     !Number.isSafeInteger(uploadId) ||
     !cid ||
+    !depositKey ||
+    !Number.isSafeInteger(durationDays) ||
     session.amount_total === null ||
     session.amount_total !== chargeCents
   )
@@ -60,6 +96,8 @@ export const getPaidCheckout = (event: Stripe.Event): PaidCheckout | null => {
     sessionId: session.id,
     uploadId,
     cid,
+    depositKey,
+    durationDays,
     amountCents: session.amount_total,
   }
 }

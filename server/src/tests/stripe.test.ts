@@ -3,8 +3,13 @@ import type Stripe from 'stripe'
 process.env.STRIPE_SECRET_KEY = 'sk_test_unit'
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_unit'
 
-const { stripe, constructStripeEvent, getChargeCents, getPaidCheckout } =
-  await import('../services/stripe/stripe.service.js')
+const {
+  stripe,
+  canRestartCheckout,
+  constructStripeEvent,
+  getChargeCents,
+  getPaidCheckout,
+} = await import('../services/stripe/stripe.service.js')
 
 const session = (over: Record<string, unknown> = {}) => ({
   id: 'cs_test_1',
@@ -15,6 +20,8 @@ const session = (over: Record<string, unknown> = {}) => ({
   metadata: {
     upload_id: '7',
     cid: 'bafy1',
+    deposit_key: 'payer1',
+    duration_days: '30',
     price_cents: '9',
     charge_cents: '50',
   },
@@ -63,6 +70,8 @@ describe('getPaidCheckout', () => {
       sessionId: 'cs_test_1',
       uploadId: 7,
       cid: 'bafy1',
+      depositKey: 'payer1',
+      durationDays: 30,
       amountCents: 50,
     })
   })
@@ -73,6 +82,28 @@ describe('getPaidCheckout', () => {
     ['a different amount', { amount_total: 49 }],
     ['no amount', { amount_total: null }],
     ['no upload id', { metadata: { cid: 'bafy1', charge_cents: '50' } }],
+    [
+      'no deposit key',
+      {
+        metadata: {
+          upload_id: '7',
+          cid: 'bafy1',
+          duration_days: '30',
+          charge_cents: '50',
+        },
+      },
+    ],
+    [
+      'no duration',
+      {
+        metadata: {
+          upload_id: '7',
+          cid: 'bafy1',
+          deposit_key: 'payer1',
+          charge_cents: '50',
+        },
+      },
+    ],
   ])('ignores a session with %s', (_, over) => {
     expect(getPaidCheckout(event(session(over)))).toBeNull()
   })
@@ -103,5 +134,26 @@ describe('getChargeCents', () => {
 
   it('charges the price, rounded up to a cent, above the minimum', () => {
     expect(getChargeCents(1.234)).toEqual({ priceCents: 124, chargeCents: 124 })
+  })
+})
+
+describe('canRestartCheckout', () => {
+  const pending = {
+    depositKey: 'payer1',
+    paymentChain: 'stripe',
+    transactionHash: null,
+  }
+
+  it('lets the same card payer restart checkout on their pending row', () => {
+    expect(canRestartCheckout(pending, 'payer1')).toBe(true)
+  })
+
+  it.each([
+    ['another payer', { ...pending }, 'payer2'],
+    ['a SOL deposit', { ...pending, paymentChain: 'sol' }, 'payer1'],
+    ['a USDFC deposit', { ...pending, paymentChain: 'fil' }, 'payer1'],
+    ['a paid row', { ...pending, transactionHash: 'cs_1' }, 'payer1'],
+  ])('refuses %s', (_, row, payer) => {
+    expect(canRestartCheckout(row, payer)).toBe(false)
   })
 })

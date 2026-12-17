@@ -12,6 +12,8 @@ import {
 import { getSolPrice } from '../services/price/sol-price.service.js'
 import {
   CHECKOUT_TTL_SECONDS,
+  canRestartCheckout,
+  closePreviousCheckout,
   getChargeCents,
   stripe,
 } from '../services/stripe/stripe.service.js'
@@ -818,6 +820,21 @@ export const depositStripe = async (req: Request, res: Response) => {
         expiresAt: existingUpload.expiresAt,
       })
 
+    if (existingUpload && !canRestartCheckout(existingUpload, userAddress))
+      return res.status(409).json({
+        message: 'A payment for this file is already pending',
+        cid: pinnedCID,
+      })
+
+    if (
+      existingUpload?.checkoutSessionId &&
+      !(await closePreviousCheckout(existingUpload.checkoutSessionId))
+    )
+      return res.status(409).json({
+        message: 'This file has already been paid for',
+        cid: pinnedCID,
+      })
+
     Sentry.setTag('operation', 'deposit-stripe')
     Sentry.setTag('payment_chain', 'stripe')
 
@@ -835,6 +852,7 @@ export const depositStripe = async (req: Request, res: Response) => {
       deletionStatus: 'pending',
       paymentChain: 'stripe',
       paymentToken: 'USD',
+      checkoutSessionId: null,
     }
 
     const [upload] = existingUpload
@@ -873,6 +891,8 @@ export const depositStripe = async (req: Request, res: Response) => {
       metadata: {
         upload_id: String(upload.id),
         cid: pinnedCID,
+        deposit_key: userAddress,
+        duration_days: String(duration_days),
         price_cents: String(priceCents),
         charge_cents: String(chargeCents),
       },
@@ -881,6 +901,11 @@ export const depositStripe = async (req: Request, res: Response) => {
       expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_TTL_SECONDS,
       success_url: successUrl,
     })
+
+    await db
+      .update(uploads)
+      .set({ checkoutSessionId: session.id })
+      .where(eq(uploads.id, upload.id))
 
     return res.status(200).json({
       message: 'Checkout ready - pay by card to finalize upload',

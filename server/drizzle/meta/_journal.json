@@ -64,6 +64,13 @@
       "when": 1742774400000,
       "tag": "0008_backfill_payment_chain",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797465600000,
+      "tag": "0009_add_checkout_session_id",
+      "breakpoints": true
     }
   ]
 }
