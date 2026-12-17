@@ -17,7 +17,7 @@ export const configTable = pgTable('config', {
   minDurationDays: integer('min_duration_days').notNull(),
   withdrawalWallet: varchar('withdrawal_wallet', { length: 255 }).notNull(),
   filecoinWallet: varchar('filecoin_wallet', { length: 42 }),
-})
+}).enableRLS()
 
 export const uploads = pgTable('uploads', {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -43,7 +43,7 @@ export const uploads = pgTable('uploads', {
   warningSentAt: date('warning_sent_at'),
   paymentChain: varchar('payment_chain', { length: 10 }).default('sol'),
   paymentToken: varchar('payment_token', { length: 10 }).default('SOL'),
-})
+}).enableRLS()
 
 export const transaction = pgTable('transaction', {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -60,7 +60,7 @@ export const transaction = pgTable('transaction', {
   createdAt: date('created_at', { mode: 'date' }).notNull().defaultNow(),
   paymentChain: varchar('payment_chain', { length: 10 }).default('sol'),
   paymentToken: varchar('payment_token', { length: 10 }).default('SOL'),
-})
+}).enableRLS()
 
 export const usage = pgTable('usage', {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -71,7 +71,7 @@ export const usage = pgTable('usage', {
   storachaPlanLimit: bigint('storacha_plan_limit', { mode: 'number' }),
   utilizationPercentage: real('utilization_percentage'),
   createdAt: date('created_at', { mode: 'date' }).notNull().defaultNow(),
-})
+}).enableRLS()
 
 // compares whatver we've stored in our db with the data (capability.usage.report) we get from storacha
 export const usageComparison = pgTable('usage_comparison', {
@@ -91,7 +91,7 @@ export const usageComparison = pgTable('usage_comparison', {
   status: varchar('status', { length: 20 }).notNull().default('ok'),
   notes: text('notes'),
   createdAt: date('created_at', { mode: 'date' }).notNull().defaultNow(),
-})
+}).enableRLS()
 
 export const usageAlerts = pgTable('usage_alerts', {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -105,4 +105,4 @@ export const usageAlerts = pgTable('usage_alerts', {
   message: text('message').notNull(),
   resolved: date('resolved', { mode: 'date' }),
   createdAt: date('created_at', { mode: 'date' }).notNull().defaultNow(),
-})
+}).enableRLS()
