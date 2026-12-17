@@ -48,6 +48,9 @@ importers:
       '@solana/web3.js':
         specifier: ^1.98.4
         version: 1.98.4(bufferutil@4.1.0)(encoding@0.1.13)(typescript@5.9.3)(utf-8-validate@6.0.6)
+      ipfs-car:
+        specifier: ^3.1.0
+        version: 3.1.0
     devDependencies:
       knip:
         specifier: ^5.88.1

@@ -51,7 +51,7 @@ export interface ClientOptions {
 export interface UploadParams
   extends Pick<
     CreateDepositArgs,
-    'signTransaction' | 'userEmail' | 'directoryName'
+    'signTransaction' | 'userEmail' | 'directoryName' | 'payFirst'
   > {
   /** Wallet public key of the payer */
   payer: PublicKey
@@ -106,6 +106,7 @@ export class Client {
     signTransaction,
     userEmail,
     directoryName,
+    payFirst,
   }: UploadParams): Promise<UploadResult> {
     console.log('Creating deposit transaction with environment:', this.rpcUrl)
     // HTTP-only connection because proxies don't support WebSocket)
@@ -126,6 +127,7 @@ export class Client {
         signTransaction,
         userEmail,
         directoryName,
+        payFirst,
       },
       this.apiEndpoint,
     )

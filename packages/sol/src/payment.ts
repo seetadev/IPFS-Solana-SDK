@@ -5,6 +5,7 @@ import {
   Transaction,
   TransactionInstruction,
 } from '@solana/web3.js'
+import { buildCar } from './car'
 import {
   CreateDepositArgs,
   DepositResult,
@@ -33,17 +34,40 @@ export async function createDepositTxn(
 ): Promise<UploadResult> {
   const { file, duration, payer, connection, signTransaction, userEmail } = args
   try {
-    const formData = new FormData()
-    file.forEach((f) => formData.append('file', f))
-    formData.append('duration', duration.toString())
-    formData.append('publicKey', payer.toBase58())
-    if (userEmail) formData.append('userEmail', userEmail)
-    if (args.directoryName) formData.append('directoryName', args.directoryName)
+    // pay-first: pin nothing until the deposit is on chain, then send the CAR
+    const built = args.payFirst ? await buildCar(file) : undefined
+    let depositReq: Response
+    if (built) {
+      depositReq = await fetch(`${apiEndpoint}/upload/quote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          publicKey: payer.toBase58(),
+          cid: built.cid,
+          size: built.car.size,
+          duration,
+          userEmail,
+          fileName: file.length === 1 ? file[0].name : args.directoryName,
+          fileType:
+            file.length === 1
+              ? file[0].type || 'application/octet-stream'
+              : 'directory',
+        }),
+      })
+    } else {
+      const formData = new FormData()
+      file.forEach((f) => formData.append('file', f))
+      formData.append('duration', duration.toString())
+      formData.append('publicKey', payer.toBase58())
+      if (userEmail) formData.append('userEmail', userEmail)
+      if (args.directoryName)
+        formData.append('directoryName', args.directoryName)
 
-    const depositReq = await fetch(`${apiEndpoint}/upload/deposit`, {
-      method: 'POST',
-      body: formData,
-    })
+      depositReq = await fetch(`${apiEndpoint}/upload/deposit`, {
+        method: 'POST',
+        body: formData,
+      })
+    }
     if (!depositReq.ok) throw new Error('Failed to get deposit instructions')
 
     const depositRes: DepositResult = await depositReq.json()
@@ -119,16 +143,27 @@ export async function createDepositTxn(
 
     let confirmRes
     try {
-      confirmRes = await fetch(`${apiEndpoint}/upload/confirm`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          cid: depositRes.cid,
-          transactionHash: signature,
-        }),
-      })
+      confirmRes = built
+        ? await fetch(
+            `${apiEndpoint}/upload/car?cid=${encodeURIComponent(
+              depositRes.cid,
+            )}&transactionHash=${encodeURIComponent(signature)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/vnd.ipld.car' },
+              body: built.car,
+            },
+          )
+        : await fetch(`${apiEndpoint}/upload/confirm`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              cid: depositRes.cid,
+              transactionHash: signature,
+            }),
+          })
 
       if (!confirmRes.ok) {
         const errorData = await confirmRes.json().catch(() => ({}))

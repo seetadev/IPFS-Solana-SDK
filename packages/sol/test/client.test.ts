@@ -217,4 +217,34 @@ describe('Client.createDeposit', () => {
     assert.equal(result.error, 'Failed to get deposit instructions')
     assert.equal(signed, 0, 'the wallet is not asked to sign')
   })
+
+  it('with payFirst, quotes the CAR CID and size and sends no file', async () => {
+    mockFetch(() => json({}, 500))
+    let signed = 0
+
+    const result = await client().createDeposit({
+      payer: new PublicKey(ADDRESS),
+      file: [new File(['hello world'], 'a.txt')],
+      durationDays: 7,
+      payFirst: true,
+      signTransaction: async (tx) => {
+        signed++
+        return tx
+      },
+    })
+
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, `${API}/upload/quote`)
+    const body = JSON.parse(String(calls[0].init?.body))
+    // same CID the server's computeCID gives for this file
+    assert.equal(
+      body.cid,
+      'bafybeidss4ygl4z2zset4jrvwrgjgmw7pu56db4a4lny5foue4f6x2racm',
+    )
+    assert.equal(body.size, 197)
+    assert.equal(body.publicKey, ADDRESS)
+    assert.equal(body.fileName, 'a.txt')
+    assert.equal(result.success, false)
+    assert.equal(signed, 0, 'the wallet is not asked to sign')
+  })
 })
