@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express'
+import { getPricingConfig } from '../utils/pricing.js'
 
 type AgentQuery = { size: number; duration: number } | { message: string }
 
@@ -11,16 +12,24 @@ const positiveInt = (value: unknown) =>
 
 /**
  * Reads `?size` (bytes) and `?duration` (days) of POST /upload/agent.
- * Both must be positive whole numbers.
+ * Both must be positive whole numbers, and duration at least `minDurationDays`.
+ * @param minDurationDays - configured minimum duration in days
  * @returns the parsed values, or the message to return with a 400
  */
-export const parseAgentQuery = (query: Request['query']): AgentQuery => {
+export const parseAgentQuery = (
+  query: Request['query'],
+  minDurationDays = 1,
+): AgentQuery => {
   const size = positiveInt(query.size)
   if (size === null)
     return { message: '"size" must be a positive number of bytes' }
   const duration = positiveInt(query.duration)
   if (duration === null)
     return { message: '"duration" must be a positive number of days' }
+  if (duration < minDurationDays)
+    return {
+      message: `Minimum storage duration is ${minDurationDays} ${minDurationDays === 1 ? 'day' : 'days'}`,
+    }
   return { size, duration }
 }
 
@@ -28,12 +37,17 @@ export const parseAgentQuery = (query: Request['query']): AgentQuery => {
  * Runs before the x402 payment middleware, so a bad size or duration gets a
  * 400 instead of a payment request priced from it.
  */
-export const validateAgentQuery = (
+export const validateAgentQuery = async (
   req: Request,
   res: Response,
   next: NextFunction,
 ) => {
-  const parsed = parseAgentQuery(req.query)
+  // the shape check needs no database read, so a malformed request costs none
+  let parsed = parseAgentQuery(req.query)
+  if (!('message' in parsed)) {
+    const { minDurationDays } = await getPricingConfig()
+    parsed = parseAgentQuery(req.query, minDurationDays)
+  }
   if ('message' in parsed)
     return res.status(400).json({ message: parsed.message })
   next()

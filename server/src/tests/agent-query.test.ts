@@ -3,12 +3,27 @@ import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { decodePaymentRequiredHeader } from '@x402/core/http'
 import express from 'express'
-import { parseAgentQuery } from '../middlewares/agent-query.middleware.js'
+
+// the middleware reads pricing config through db.ts, which needs a URL at load
+process.env.DATABASE_URL = 'postgresql://u:p@db.test/toju'
+const { parseAgentQuery } = await import(
+  '../middlewares/agent-query.middleware.js'
+)
 
 const SIZE_MESSAGE = '"size" must be a positive number of bytes'
 const DURATION_MESSAGE = '"duration" must be a positive number of days'
 
 describe('parseAgentQuery', () => {
+  it('rejects a duration under the configured minimum', () => {
+    expect(parseAgentQuery({ size: '100', duration: '6' }, 7)).toEqual({
+      message: 'Minimum storage duration is 7 days',
+    })
+    expect(parseAgentQuery({ size: '100', duration: '7' }, 7)).toEqual({
+      size: 100,
+      duration: 7,
+    })
+  })
+
   it('accepts positive whole numbers', () => {
     expect(parseAgentQuery({ size: '1000', duration: '30' })).toEqual({
       size: 1000,
@@ -55,7 +70,6 @@ describe('POST /upload/agent', () => {
   let base: string
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = 'postgresql://u:p@db.test/toju'
     process.env.BASE_USDC_WALLET = `0x${'1'.repeat(40)}`
     globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
       const url = String(input instanceof Request ? input.url : input)
@@ -119,6 +133,17 @@ describe('POST /upload/agent', () => {
     expect(res.headers.get('payment-required')).toBeNull()
     expect(await res.json()).toEqual({ message })
     expect(fetched).toEqual([])
+  })
+
+  it('answers 400 for a duration under the minimum without asking for payment', async () => {
+    const res = await post('size=100&duration=3')
+    expect(res.status).toBe(400)
+    expect(res.headers.get('payment-required')).toBeNull()
+    expect(await res.json()).toEqual({
+      message: 'Minimum storage duration is 7 days',
+    })
+    // only the pricing config was read; the facilitator was never called
+    expect(fetched.some((url) => url.endsWith('/supported'))).toBe(false)
   })
 
   it('still asks for payment when size and duration are valid', async () => {
