@@ -114,11 +114,12 @@ Fill in your `.env`:
 - `BTRSTACK_SOURCE_TOKEN` / `BTRSTACK_SOURCE_ID` - For Betterstack logging
 - `ADMIN_KEYPAIR` - Output from generate-admin-key.sh
 - `STORACHA_KEY` / `STORACHA_PROOF` - See Storacha setup below
+- `BASE_URL` - Optional. Frontend origin used in email links and Stripe Checkout return URLs (default `https://toju.network`)
 - `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` - Optional. Card payments through Stripe Checkout stay off unless both are set. See Stripe setup below
 
 ### Stripe Setup (optional)
 
-Card payments add `POST /upload/deposit-stripe` (multipart: `file`, `userAddress`, `duration`, `successUrl`, optional `userEmail`), which pins the file, stores a pending upload and returns a Checkout `checkoutUrl`. The upload becomes active when Stripe calls `POST /webhooks/stripe` with a paid `checkout.session.completed` event. Prices below Stripe's $0.50 minimum are charged $0.50.
+Card payments add `POST /upload/deposit-stripe` (multipart: `file`, `userAddress`, `duration`, optional `userEmail`), which pins the file, stores a pending upload and returns a Checkout `checkoutUrl`. The upload becomes active when Stripe calls `POST /webhooks/stripe` with a paid `checkout.session.completed` event. Prices below Stripe's $0.50 minimum are charged $0.50. After paying, Stripe sends the payer back to `BASE_URL` (default `https://toju.network`) with `?checkout=success&session_id=...`; the return URL is never taken from the request.
 
 For local testing with a Stripe test-mode account and the [Stripe CLI](https://docs.stripe.com/stripe-cli):
 

@@ -17,6 +17,20 @@ const STRIPE_MIN_CHARGE_CENTS = 50
 /** Checkout Sessions expire after an hour, well before the 24h pending cleanup */
 export const CHECKOUT_TTL_SECONDS = 60 * 60
 
+/**
+ * Checkout return URLs, built on the frontend origin (BASE_URL, as in the
+ * email links) so a caller cannot make Stripe redirect payers elsewhere.
+ */
+export const getCheckoutReturnUrls = (
+  base = process.env.BASE_URL || 'https://toju.network',
+) => ({
+  success_url: new URL(
+    '/?checkout=success&session_id={CHECKOUT_SESSION_ID}',
+    base,
+  ).href.replace('%7BCHECKOUT_SESSION_ID%7D', '{CHECKOUT_SESSION_ID}'),
+  cancel_url: new URL('/?checkout=cancelled', base).href,
+})
+
 export const getChargeCents = (costUSD: number) => {
   // toPrecision drops float noise ($0.09 is 9 cents, not ceil(9.000000000000002))
   // while any non-zero price still rounds up to at least 1 cent

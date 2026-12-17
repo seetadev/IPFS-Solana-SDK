@@ -8,6 +8,7 @@ const {
   canRestartCheckout,
   constructStripeEvent,
   getChargeCents,
+  getCheckoutReturnUrls,
   getPaidCheckout,
 } = await import('../services/stripe/stripe.service.js')
 
@@ -155,5 +156,22 @@ describe('canRestartCheckout', () => {
     ['a paid row', { ...pending, transactionHash: 'cs_1' }, 'payer1'],
   ])('refuses %s', (_, row, payer) => {
     expect(canRestartCheckout(row, payer)).toBe(false)
+  })
+})
+
+describe('getCheckoutReturnUrls', () => {
+  it('builds both return URLs on the configured frontend, never from input', () => {
+    const { success_url, cancel_url } = getCheckoutReturnUrls(
+      'https://app.example',
+    )
+    expect(new URL(success_url).origin).toBe('https://app.example')
+    expect(success_url).toContain('session_id={CHECKOUT_SESSION_ID}')
+    expect(new URL(cancel_url).origin).toBe('https://app.example')
+  })
+
+  it('defaults to https://toju.network like the email links', () => {
+    expect(new URL(getCheckoutReturnUrls().success_url).origin).toBe(
+      'https://toju.network',
+    )
   })
 })

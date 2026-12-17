@@ -15,6 +15,7 @@ import {
   canRestartCheckout,
   closePreviousCheckout,
   getChargeCents,
+  getCheckoutReturnUrls,
   stripe,
 } from '../services/stripe/stripe.service.js'
 import { PaginationContext } from '../types.js'
@@ -754,8 +755,7 @@ export const depositStripe = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'Card payments are not enabled' })
 
     const { totalSize, fileMap, fileArray } = fileBuilder(req.files)
-    const { userAddress, duration, userEmail, directoryName, successUrl } =
-      req.body
+    const { userAddress, duration, userEmail, directoryName } = req.body
 
     if (
       typeof userAddress !== 'string' ||
@@ -783,14 +783,6 @@ export const depositStripe = async (req: Request, res: Response) => {
     const sanitizedEmail = userEmail
       ? userEmail.trim().slice(0, 254)
       : undefined
-
-    if (
-      !URL.canParse(successUrl) ||
-      !/^https?:$/.test(new URL(successUrl).protocol)
-    )
-      return res
-        .status(400)
-        .json({ message: 'successUrl must be an http(s) URL' })
 
     const { ratePerBytePerDay } = await getPricingConfig()
     const duration_days = Math.floor(durationInSeconds / DAY_TIME_IN_SECONDS)
@@ -899,7 +891,7 @@ export const depositStripe = async (req: Request, res: Response) => {
       client_reference_id: String(upload.id),
       customer_email: sanitizedEmail,
       expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_TTL_SECONDS,
-      success_url: successUrl,
+      ...getCheckoutReturnUrls(),
     })
 
     await db
