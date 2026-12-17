@@ -576,6 +576,48 @@ export const getUploadHistory = async (req: Request, res: Response) => {
 }
 
 /**
+ * Marks a pending upload whose deposit was verified on chain as active and
+ * records the deposit transaction.
+ *
+ * @returns the activated row, or undefined when the row changed after it was
+ * read (the deposit step rewrote it or another request confirmed it)
+ */
+export async function activateUpload(
+  row: typeof uploads.$inferSelect,
+  transactionHash: string,
+) {
+  // compare-and-set: only activate the row that was verified, if the deposit
+  // step has not rewritten it and nothing confirmed it in the meantime
+  const [confirmedUpload] = await db
+    .update(uploads)
+    .set({ transactionHash, deletionStatus: 'active' })
+    .where(
+      and(
+        eq(uploads.id, row.id),
+        isNull(uploads.transactionHash),
+        eq(uploads.depositKey, row.depositKey),
+        eq(uploads.durationDays, row.durationDays),
+        eq(uploads.depositAmount, row.depositAmount),
+        row.fileSize === null
+          ? isNull(uploads.fileSize)
+          : eq(uploads.fileSize, row.fileSize),
+      ),
+    )
+    .returning()
+
+  if (confirmedUpload)
+    await saveTransaction({
+      depositId: confirmedUpload.id,
+      contentCid: confirmedUpload.contentCid,
+      transactionHash,
+      transactionType: 'initial_deposit',
+      amountInLamports: confirmedUpload.depositAmount,
+      durationDays: confirmedUpload.durationDays,
+    })
+  return confirmedUpload
+}
+
+/**
  * Marks a pending upload as confirmed once its deposit account on chain and the
  * given transaction check out (see verifyDeposit).
  * The file is already pinned on Pinata from the deposit step.
@@ -623,38 +665,11 @@ export const confirmUpload = async (req: Request, res: Response) => {
         message: `Deposit could not be verified on chain: ${problem}`,
       })
 
-    // compare-and-set: only activate the row that was verified, if the deposit
-    // step has not rewritten it and nothing confirmed it in the meantime
-    const [confirmedUpload] = await db
-      .update(uploads)
-      .set({ transactionHash, deletionStatus: 'active' })
-      .where(
-        and(
-          eq(uploads.id, row.id),
-          isNull(uploads.transactionHash),
-          eq(uploads.depositKey, row.depositKey),
-          eq(uploads.durationDays, row.durationDays),
-          eq(uploads.depositAmount, row.depositAmount),
-          row.fileSize === null
-            ? isNull(uploads.fileSize)
-            : eq(uploads.fileSize, row.fileSize),
-        ),
-      )
-      .returning()
-
+    const confirmedUpload = await activateUpload(row, transactionHash)
     if (!confirmedUpload)
       return res.status(409).json({
         message: 'Upload changed while confirming it, try again',
       })
-
-    await saveTransaction({
-      depositId: confirmedUpload.id,
-      contentCid: cid,
-      transactionHash,
-      transactionType: 'initial_deposit',
-      amountInLamports: confirmedUpload.depositAmount,
-      durationDays: confirmedUpload.durationDays,
-    })
 
     const url = gatewayUrl(
       cid,
