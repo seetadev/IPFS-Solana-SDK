@@ -10,7 +10,7 @@ import {
   reportSettlementError,
   type SettledUpload,
 } from '../services/x402/settlement.service.js'
-import { getAmountInUSD } from '../utils/constant.js'
+import { getAgentPriceInMicroUsdc } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
 
@@ -77,9 +77,12 @@ if (!payTo) {
                 10,
               )
               const { ratePerBytePerDay } = await getPricingConfig()
-              const costUSD = getAmountInUSD(size, ratePerBytePerDay, duration)
-              // minimum $0.000001 to avoid zero-price edge cases on tiny files
-              return `$${Math.max(costUSD, 0.000001).toFixed(6)}`
+              const microUsdc = getAgentPriceInMicroUsdc(
+                size,
+                ratePerBytePerDay,
+                duration,
+              )
+              return `$${(microUsdc / 1_000_000).toFixed(6)}`
             },
           },
         },
