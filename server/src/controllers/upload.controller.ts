@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/node'
 import { PublicKey } from '@solana/web3.js'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
 import { configTable, uploads } from '../db/schema.js'
@@ -10,6 +10,7 @@ import {
   verifyErc20Transfer,
 } from '../services/fil/verify.service.js'
 import { getSolPrice } from '../services/price/sol-price.service.js'
+import { verifyDeposit } from '../utils/solana/deposit-pda.js'
 import { PaginationContext } from '../types.js'
 import {
   DAY_TIME_IN_SECONDS,
@@ -575,7 +576,8 @@ export const getUploadHistory = async (req: Request, res: Response) => {
 }
 
 /**
- * Marks a pending upload as confirmed after the Solana transaction is verified.
+ * Marks a pending upload as confirmed once its deposit account on chain and the
+ * given transaction check out (see verifyDeposit).
  * The file is already pinned on Pinata from the deposit step.
  */
 export const confirmUpload = async (req: Request, res: Response) => {
@@ -605,11 +607,45 @@ export const confirmUpload = async (req: Request, res: Response) => {
         deposit: existing[0],
       })
 
+    const row = existing[0]
+    const problem = await verifyDeposit(
+      {
+        wallet: row.depositKey,
+        cid,
+        fileSize: row.fileSize ?? 0,
+        durationDays: row.durationDays,
+        amount: row.depositAmount,
+      },
+      transactionHash,
+    )
+    if (problem)
+      return res.status(400).json({
+        message: `Deposit could not be verified on chain: ${problem}`,
+      })
+
+    // compare-and-set: only activate the row that was verified, if the deposit
+    // step has not rewritten it and nothing confirmed it in the meantime
     const [confirmedUpload] = await db
       .update(uploads)
       .set({ transactionHash, deletionStatus: 'active' })
-      .where(eq(uploads.contentCid, cid))
+      .where(
+        and(
+          eq(uploads.id, row.id),
+          isNull(uploads.transactionHash),
+          eq(uploads.depositKey, row.depositKey),
+          eq(uploads.durationDays, row.durationDays),
+          eq(uploads.depositAmount, row.depositAmount),
+          row.fileSize === null
+            ? isNull(uploads.fileSize)
+            : eq(uploads.fileSize, row.fileSize),
+        ),
+      )
       .returning()
+
+    if (!confirmedUpload)
+      return res.status(409).json({
+        message: 'Upload changed while confirming it, try again',
+      })
 
     await saveTransaction({
       depositId: confirmedUpload.id,
