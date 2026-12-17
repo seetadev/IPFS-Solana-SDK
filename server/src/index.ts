@@ -12,6 +12,8 @@ import { jobs as jobsRouter } from './routes/jobs.route.js'
 import { pricingRouter } from './routes/pricing.route.js'
 import { serverRouter } from './routes/server.route.js'
 import { solanaRouter } from './routes/solana.route.js'
+import { stripe } from './services/stripe/stripe.service.js'
+import { stripeWebhook } from './controllers/stripe.controller.js'
 import { storageRouter } from './routes/storage.route.js'
 import { transactionsRouter } from './routes/transactions.route.js'
 import { uploadsRouter } from './routes/upload.route.js'
@@ -55,6 +57,13 @@ const corsOptions: cors.CorsOptions = {
 }
 
 app.use(cors(corsOptions))
+// raw body for signature checks, so before express.json and the rate limiter
+if (stripe)
+  app.post(
+    '/webhooks/stripe',
+    express.raw({ type: 'application/json' }),
+    stripeWebhook,
+  )
 app.use(express.json())
 
 // prevent trivial ip-based RL bypassing
