@@ -40,7 +40,6 @@ describe('API endpoint from environment', () => {
   const cases: [Environment, string][] = [
     [Environment.mainnet, 'https://api.toju.network'],
     [Environment.testnet, 'https://staging-api.toju.network'],
-    [Environment.devnet, 'https://staging-api.toju.network'],
     [Environment.local, 'http://localhost:5040'],
   ]
 
@@ -70,6 +69,32 @@ describe('API endpoint from environment', () => {
   it('does not warn when the environment is known', async () => {
     await apiOf(new Client({ environment: Environment.testnet }))
     assert.equal(warnings.length, 0)
+  })
+})
+
+describe('devnet', () => {
+  it('throws a clear error instead of building a client', () => {
+    assert.throws(
+      () => new Client({ environment: Environment.devnet }),
+      /devnet is not supported, use Environment.testnet/,
+    )
+    assert.throws(
+      () =>
+        new Client({
+          environment: Environment.devnet,
+          rpcUrl: 'https://my-devnet.rpc.example',
+        }),
+      /devnet is not supported/,
+    )
+    assert.equal(urls.length, 0)
+  })
+
+  it('is allowed with an explicit endpoint, for an API you run on devnet', async () => {
+    const client = new Client({
+      environment: Environment.devnet,
+      endpoint: 'https://api.test.invalid',
+    })
+    assert.equal(await apiOf(client), 'https://api.test.invalid')
   })
 })
 

@@ -45,7 +45,6 @@ function getApiForEnvironment(env: Environment): string | undefined {
     case Environment.mainnet:
       return ENDPOINTS.production
     case Environment.testnet:
-    case Environment.devnet:
       return ENDPOINTS.staging
     case Environment.local:
       return ENDPOINTS.local
@@ -108,6 +107,12 @@ export class Client {
   private apiEndpoint: string
 
   constructor(options: ClientOptions) {
+    // the toju program is deployed on mainnet and testnet only, and the
+    // hosted APIs run against those, so a devnet deposit can never land
+    if (options.environment === Environment.devnet && !options.endpoint)
+      throw new Error(
+        '@toju.network/sol: devnet is not supported, use Environment.testnet',
+      )
     this.rpcUrl = options.rpcUrl || getRpcUrl(options.environment)
     this.apiEndpoint = resolveApiEndpoint(options, this.rpcUrl)
   }
