@@ -1,0 +1,74 @@
+import 'dotenv/config'
+import Stripe from 'stripe'
+
+const secretKey = process.env.STRIPE_SECRET_KEY
+const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET
+
+/** null unless both STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set */
+export const stripe = secretKey && webhookSecret ? new Stripe(secretKey) : null
+
+/**
+ * Stripe will not create a USD charge below $0.50. Storage prices below this
+ * are charged at this floor; the computed price is kept in the session
+ * metadata (`price_cents`) next to what was charged (`charge_cents`).
+ */
+const STRIPE_MIN_CHARGE_CENTS = 50
+
+/** Checkout Sessions expire after an hour, well before the 24h pending cleanup */
+export const CHECKOUT_TTL_SECONDS = 60 * 60
+
+export const getChargeCents = (costUSD: number) => {
+  // toPrecision drops float noise ($0.09 is 9 cents, not ceil(9.000000000000002))
+  // while any non-zero price still rounds up to at least 1 cent
+  const priceCents = Math.ceil(Number((costUSD * 100).toPrecision(12)))
+  return {
+    priceCents,
+    chargeCents: Math.max(priceCents, STRIPE_MIN_CHARGE_CENTS),
+  }
+}
+
+type PaidCheckout = {
+  sessionId: string
+  uploadId: number
+  cid: string
+  amountCents: number
+}
+
+/**
+ * Returns the paid checkout this event settles, or null if the event must not
+ * activate anything: wrong type, not paid, not USD, missing metadata, or an
+ * amount that differs from what was charged.
+ */
+export const getPaidCheckout = (event: Stripe.Event): PaidCheckout | null => {
+  if (event.type !== 'checkout.session.completed') return null
+  const session = event.data.object
+  const uploadId = Number(session.metadata?.upload_id)
+  const cid = session.metadata?.cid
+  const chargeCents = Number(session.metadata?.charge_cents)
+
+  if (
+    session.payment_status !== 'paid' ||
+    session.currency !== 'usd' ||
+    !Number.isSafeInteger(uploadId) ||
+    !cid ||
+    session.amount_total === null ||
+    session.amount_total !== chargeCents
+  )
+    return null
+
+  return {
+    sessionId: session.id,
+    uploadId,
+    cid,
+    amountCents: session.amount_total,
+  }
+}
+
+/** Verifies the Stripe-Signature header against the raw body; throws if invalid */
+export const constructStripeEvent = (
+  rawBody: Buffer,
+  signature: string | string[] | undefined,
+) => {
+  if (!stripe || !webhookSecret) throw new Error('Stripe is not configured')
+  return stripe.webhooks.constructEvent(rawBody, signature ?? '', webhookSecret)
+}
