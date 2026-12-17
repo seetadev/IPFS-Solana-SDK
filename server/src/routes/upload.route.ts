@@ -1,5 +1,6 @@
 import express from 'express'
 import multer from 'multer'
+import * as carController from '../controllers/car.controller.js'
 import * as agentController from '../controllers/agent.controller.js'
 import * as uploadsController from '../controllers/upload.controller.js'
 import { uploadLimiter } from '../middlewares/rate-limit.middleware.js'
@@ -36,6 +37,16 @@ uploadsRouter.post(
 )
 uploadsRouter.get('/history', uploadsController.getUploadHistory)
 uploadsRouter.post('/confirm', uploadsController.confirmUpload)
+uploadsRouter.post('/quote', carController.quoteCar)
+uploadsRouter.post(
+  '/car',
+  uploadLimiter,
+  express.raw({
+    type: 'application/vnd.ipld.car',
+    limit: carController.MAX_CAR_BYTES,
+  }),
+  carController.uploadCar,
+)
 uploadsRouter.post('/fil/verify-payment', uploadsController.verifyUsdFcPayment)
 
 uploadsRouter.post(
