@@ -21,6 +21,18 @@ export const GetQuoteForFileUpload = async (req: Request, res: Response) => {
       sizeInBytes: size,
       chain: chain as PaymentChain,
     })
+
+    // the quote is priced for at least the minimum duration, which the deposit
+    // route rejects below (create_deposit needs min_duration_days), so reject
+    // it here too instead of returning the minimum's price
+    const minDays = QuoteObject.effectiveDuration
+    if (duration < minDays)
+      return res.status(400).json({
+        quoteObject: null,
+        success: false,
+        message: `Minimum storage duration is ${minDays} ${minDays === 1 ? 'day' : 'days'}`,
+      })
+
     return res.status(200).json({
       quote: QuoteObject,
       success: true,
