@@ -26,6 +26,21 @@ const MIN_DURATION_SECONDS = DAY_TIME_IN_SECONDS // 1 day
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /**
+ * A pending upload row may only be refreshed by the wallet, on the chain, that
+ * created it; anyone else would overwrite that wallet's amount and duration.
+ * EVM addresses are compared case-insensitively (checksum casing varies).
+ */
+const ownsPendingUpload = (
+  row: { depositKey: string; paymentChain: string | null },
+  wallet: string,
+  chain: 'sol' | 'fil',
+) =>
+  (row.paymentChain ?? 'sol') === chain &&
+  (chain === 'fil'
+    ? row.depositKey.toLowerCase() === String(wallet).toLowerCase()
+    : row.depositKey === wallet)
+
+/**
  * Function to pin a file to IPFS via Pinata
  */
 export const uploadFile = async (req: Request, res: Response) => {
@@ -235,6 +250,15 @@ export const deposit = async (req: Request, res: Response) => {
         expiresAt: existingUpload[0].expiresAt,
       })
 
+    if (
+      existingUpload.length > 0 &&
+      !ownsPendingUpload(existingUpload[0], publicKey, 'sol')
+    )
+      return res.status(409).json({
+        message: 'Another wallet has a pending upload for this file',
+        cid: existingUpload[0].contentCid,
+      })
+
     Sentry.setContext('upload', {
       totalSize,
       fileCount: fileArray.length,
@@ -442,6 +466,15 @@ export const depositUsdFC = async (req: Request, res: Response) => {
         message: 'This file has already been uploaded',
         cid: existingUpload[0].contentCid,
         expiresAt: existingUpload[0].expiresAt,
+      })
+
+    if (
+      existingUpload.length > 0 &&
+      !ownsPendingUpload(existingUpload[0], userAddress, 'fil')
+    )
+      return res.status(409).json({
+        message: 'Another wallet has a pending upload for this file',
+        cid: existingUpload[0].contentCid,
       })
 
     Sentry.setContext('fil-upload', {
