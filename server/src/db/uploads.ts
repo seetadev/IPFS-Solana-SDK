@@ -61,7 +61,9 @@ export const getUserHistory = async (
     const buildPageUrl = (p: number) =>
       `${ctx?.baseUrl}${ctx?.path}?userAddress=${userAddress}&page=${p}&limit=${limit}&chain=${chain}`
 
-    const records = data.map((record) => ({
+    // this endpoint is unauthenticated: anyone can ask for any wallet, so
+    // personal data (the notification email) stays out of the response
+    const records = data.map(({ userEmail: _email, ...record }) => ({
       ...record,
       url: gatewayUrl(
         record.contentCid,
