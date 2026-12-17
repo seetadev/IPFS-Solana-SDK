@@ -3,6 +3,7 @@ import multer from 'multer'
 import * as agentController from '../controllers/agent.controller.js'
 import * as uploadsController from '../controllers/upload.controller.js'
 import { uploadLimiter } from '../middlewares/rate-limit.middleware.js'
+import { requireWalletOwner } from '../middlewares/wallet-auth.middleware.js'
 import { agentPaymentMiddleware } from '../middlewares/x402.middleware.js'
 
 const upload = multer()
@@ -34,7 +35,11 @@ uploadsRouter.post(
   upload.array('file'),
   uploadsController.uploadFiles,
 )
-uploadsRouter.get('/history', uploadsController.getUploadHistory)
+uploadsRouter.get(
+  '/history',
+  requireWalletOwner,
+  uploadsController.getUploadHistory,
+)
 uploadsRouter.post('/confirm', uploadsController.confirmUpload)
 uploadsRouter.post('/fil/verify-payment', uploadsController.verifyUsdFcPayment)
 
