@@ -114,6 +114,19 @@ Fill in your `.env`:
 - `BTRSTACK_SOURCE_TOKEN` / `BTRSTACK_SOURCE_ID` - For Betterstack logging
 - `ADMIN_KEYPAIR` - Output from generate-admin-key.sh
 - `STORACHA_KEY` / `STORACHA_PROOF` - See Storacha setup below
+- `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` - Optional. Card payments through Stripe Checkout stay off unless both are set. See Stripe setup below
+
+### Stripe Setup (optional)
+
+Card payments add `POST /upload/deposit-stripe` (multipart: `file`, `userAddress`, `duration`, `successUrl`, optional `userEmail`), which pins the file, stores a pending upload and returns a Checkout `checkoutUrl`. The upload becomes active when Stripe calls `POST /webhooks/stripe` with a paid `checkout.session.completed` event. Prices below Stripe's $0.50 minimum are charged $0.50.
+
+For local testing with a Stripe test-mode account and the [Stripe CLI](https://docs.stripe.com/stripe-cli):
+
+```bash
+stripe listen --forward-to localhost:3000/webhooks/stripe   # prints the whsec_... to use as STRIPE_WEBHOOK_SECRET
+```
+
+Then open the returned `checkoutUrl` and pay with the test card `4242 4242 4242 4242`.
 
 ### Storacha Setup
 
