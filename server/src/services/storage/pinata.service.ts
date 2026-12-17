@@ -39,6 +39,21 @@ export async function pinFiles(
 }
 
 /**
+ * Pins a CAR file as-is, so the CID is the CAR's root and not one Pinata
+ * computes. Needs a paid Pinata plan (CAR uploads are not on the free plan),
+ * and Pinata imports the CAR asynchronously after this returns.
+ */
+export async function pinCar(car: Uint8Array, name: string): Promise<string> {
+  const pinata = getClient()
+  const file = new File([car], `${name}.car`, {
+    type: 'application/vnd.ipld.car',
+  })
+  const result = await pinata.upload.public.file(file).name(name).car()
+  logger.info('pinata: CAR pinned', { cid: result.cid, name })
+  return result.cid
+}
+
+/**
  * Removes a pin from Pinata by CID.
  * Looks up the Pinata file ID first since the delete API takes IDs, not CIDs.
  */
