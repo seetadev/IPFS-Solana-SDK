@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/node'
 import { PublicKey } from '@solana/web3.js'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
 import { configTable, uploads } from '../db/schema.js'
@@ -844,16 +844,15 @@ export const depositStripe = async (req: Request, res: Response) => {
       deletionStatus: 'pending',
       paymentChain: 'stripe',
       paymentToken: 'USD',
-      checkoutSessionId: null,
     }
 
-    const [upload] = existingUpload
-      ? await db
-          .update(uploads)
-          .set(pending)
-          .where(eq(uploads.id, existingUpload.id))
-          .returning({ id: uploads.id })
-      : await db
+    // a new row is inserted without a session; an existing one keeps its
+    // data until the compare-and-set below, so a losing request changes nothing
+    const previousSessionId = existingUpload?.checkoutSessionId ?? null
+    const upload =
+      existingUpload ??
+      (
+        await db
           .insert(uploads)
           .values({
             ...pending,
@@ -864,6 +863,7 @@ export const depositStripe = async (req: Request, res: Response) => {
             transactionHash: null,
           })
           .returning({ id: uploads.id })
+      )[0]
 
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
@@ -894,10 +894,29 @@ export const depositStripe = async (req: Request, res: Response) => {
       ...getCheckoutReturnUrls(),
     })
 
-    await db
+    // compare-and-set: only the request that still sees the session it closed
+    // may store its own, so concurrent retries cannot orphan a paid session
+    const [swapped] = await db
       .update(uploads)
-      .set({ checkoutSessionId: session.id })
-      .where(eq(uploads.id, upload.id))
+      .set({ ...pending, checkoutSessionId: session.id })
+      .where(
+        and(
+          eq(uploads.id, upload.id),
+          isNull(uploads.transactionHash),
+          previousSessionId === null
+            ? isNull(uploads.checkoutSessionId)
+            : eq(uploads.checkoutSessionId, previousSessionId),
+        ),
+      )
+      .returning({ id: uploads.id })
+
+    if (!swapped) {
+      await stripe.checkout.sessions.expire(session.id)
+      return res.status(409).json({
+        message: 'Another checkout for this file started at the same time',
+        cid: pinnedCID,
+      })
+    }
 
     return res.status(200).json({
       message: 'Checkout ready - pay by card to finalize upload',
