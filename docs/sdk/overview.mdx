@@ -168,7 +168,7 @@ The environment parameter determines which Solana network to use:
 | `devnet` | `https://api.devnet.solana.com` | `https://staging-api.toju.network` |
 | `local` | `http://127.0.0.1:8899` (local validator) | `http://localhost:5040` |
 
-The API comes from `endpoint` if you pass it, otherwise from `environment`. A custom `rpcUrl` changes only the RPC, not the API. Staging runs on Solana testnet, so `devnet` currently also points at staging, which will not see devnet transactions. Use `testnet` with staging.
+The API is picked in this order: `endpoint` if you pass it; the cluster named in `rpcUrl` (`mainnet`, `testnet`, `devnet` or a local host in the URL), because that is where your transactions go; `environment`. If `rpcUrl` and `environment` name different clusters, the SDK logs a warning. Staging runs on Solana testnet, so `devnet` currently also points at staging, which will not see devnet transactions. Use `testnet` with staging.
 
 ### Custom RPC URL (Optional)
 
