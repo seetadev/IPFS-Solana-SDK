@@ -55,6 +55,9 @@ function getApiForEnvironment(env: Environment): string | undefined {
   }
 }
 
+const DEVNET_UNSUPPORTED =
+  '@toju.network/sol: devnet is not supported, use Environment.testnet'
+
 const warned = new Set<string>()
 
 // `useUpload` builds a client on every React render, so warn once per message
@@ -125,10 +128,18 @@ export type DepositParams = UploadParams
 export class Client {
   private rpcUrl: string
   private apiEndpoint: string
+  /**
+   * The toju program is deployed on mainnet and testnet only, and the hosted
+   * APIs run against those, so a devnet payment can never land.
+   */
+  private isUnsupportedDevnet: boolean
 
   constructor(options: ClientOptions) {
     this.rpcUrl = options.rpcUrl || getRpcUrl(options.environment)
     this.apiEndpoint = resolveApiEndpoint(options, this.rpcUrl)
+    const cluster = getClusterFromRpc(this.rpcUrl) ?? options.environment
+    this.isUnsupportedDevnet =
+      cluster === Environment.devnet && !options.endpoint
   }
 
   /**
@@ -161,6 +172,15 @@ export class Client {
     directoryName,
     payFirst,
   }: UploadParams): Promise<UploadResult> {
+    if (this.isUnsupportedDevnet)
+      return {
+        success: false,
+        error: DEVNET_UNSUPPORTED,
+        signature: '' as UploadResult['signature'],
+        cid: '',
+        url: '',
+      }
+
     console.log('Creating deposit transaction with environment:', this.rpcUrl)
     // HTTP-only connection because proxies don't support WebSocket)
     // and disable WebSocket
@@ -264,6 +284,8 @@ export class Client {
     payer,
     signTransaction,
   }: StorageRenewalParams): Promise<UploadResult> {
+    if (this.isUnsupportedDevnet) throw new Error(DEVNET_UNSUPPORTED)
+
     const connection = new Connection(this.rpcUrl, {
       commitment: 'confirmed',
       wsEndpoint: '',
