@@ -45,6 +45,22 @@ export async function sendSignedTransaction(
 }
 
 /**
+ * Waits for a confirmation and returns the on-chain error, or null. web3.js
+ * returns that error or rejects with it (as a plain value, not an `Error`),
+ * depending on whether the websocket or the status request answers first.
+ */
+export async function getOnChainError(
+  confirmation: ReturnType<Connection['confirmTransaction']>,
+): Promise<unknown> {
+  try {
+    return (await confirmation).value.err
+  } catch (err) {
+    if (err instanceof Error) throw err
+    return err
+  }
+}
+
+/**
  * POSTs a payment signature to the server. Network errors and 503 (the server's
  * RPC node has not seen the transaction yet) are retried a few times.
  */

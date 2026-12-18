@@ -1,4 +1,5 @@
 import {
+  getOnChainError,
   PaymentNotRecordedError,
   postConfirmation,
   reasonOf,
@@ -114,26 +115,23 @@ export async function createDepositTxn(
     }
     sentSignature = signature
     cid = depositRes.cid
-    const confirmation = await connection.confirmTransaction(
-      {
-        signature,
-        blockhash: latestBlockhash.blockhash,
-        lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
-      },
-      'confirmed',
+    const onChainError = await getOnChainError(
+      connection.confirmTransaction(
+        {
+          signature,
+          blockhash: latestBlockhash.blockhash,
+          lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
+        },
+        'confirmed',
+      ),
     )
 
-    if (confirmation.value.err) {
-      console.error(
-        'Failed to confirm this transaction:',
-        confirmation.value.err,
-      )
+    if (onChainError) {
+      console.error('Failed to confirm this transaction:', onChainError)
       // failed on chain, so nothing was paid
       sentSignature = ''
       cid = ''
-      throw new Error(
-        `Transaction failed: ${JSON.stringify(confirmation.value.err)}`,
-      )
+      throw new Error(`Transaction failed: ${JSON.stringify(onChainError)}`)
     }
 
     let confirmRes
@@ -292,18 +290,20 @@ export async function renewStorageTxn(
 
   const signed = await signTransaction(transaction)
   let signature = ''
-  let confirmation: Awaited<ReturnType<typeof connection.confirmTransaction>>
+  let onChainError: unknown
   try {
     signature = await sendSignedTransaction(connection, signed)
-    confirmation = await connection.confirmTransaction(signature, 'confirmed')
+    onChainError = await getOnChainError(
+      connection.confirmTransaction(signature, 'confirmed'),
+    )
   } catch (err) {
     if (err instanceof PaymentNotRecordedError) signature = err.signature
     if (!signature) throw err
     throw renewalNotRecorded(signature, reasonOf(err))
   }
-  if (confirmation.value.err)
+  if (onChainError)
     throw new Error(
-      `Renewal transaction ${signature} failed: ${JSON.stringify(confirmation.value.err)}`,
+      `Renewal transaction ${signature} failed: ${JSON.stringify(onChainError)}`,
     )
 
   return await confirmRenewalTxn({ cid, duration, signature }, apiEndpoint)

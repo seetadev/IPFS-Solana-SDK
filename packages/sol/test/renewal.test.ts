@@ -177,6 +177,20 @@ describe('renewStorageTxn', () => {
     assert.deepEqual(calls, [`${API}/storage/renew`])
   })
 
+  it('reports an on-chain failure that web3.js rejects with as a plain object', async () => {
+    const confirmTransaction = async () => {
+      throw { InstructionError: [0, { Custom: 6001 }] }
+    }
+    const connection = fakeConnection(null, { confirmTransaction })
+    await assert.rejects(
+      renew(connection),
+      /Renewal transaction renewal-signature failed: .*Custom/,
+    )
+    const result = await deposit(connection)
+    assert.equal(result.signature, '')
+    assert.match(result.error ?? '', /^Transaction failed: .*Custom/)
+  })
+
   it('throws with the signature when the server does not record the renewal', async () => {
     confirmRenewalStatus = 500
     const err = await notRecorded(
