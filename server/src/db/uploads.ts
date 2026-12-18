@@ -16,6 +16,7 @@ import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import { gatewayUrl } from '../services/storage/pinata.service.js'
 import { PaginationContext } from '../types.js'
 import { logger } from '../utils/logger.js'
+import { publicUpload } from '../utils/public-upload.js'
 import { db } from './db.js'
 import { AWAITING_CAR, IMPORTING_CAR, transaction, uploads } from './schema.js'
 
@@ -77,7 +78,7 @@ export const getUserHistory = async (
       `${ctx?.baseUrl}${ctx?.path}?userAddress=${userAddress}&page=${p}&limit=${limit}&chain=${chain}`
 
     const records = data.map((record) => ({
-      ...record,
+      ...publicUpload(record),
       url: gatewayUrl(
         record.contentCid,
         record.fileType === 'directory'
