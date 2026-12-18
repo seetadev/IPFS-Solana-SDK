@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { PinataSDK, pinnedFileCount, totalStorageUsage } from 'pinata'
 import { logger } from '../../utils/logger.js'
 
@@ -40,8 +41,8 @@ export async function pinFiles(
 
 /**
  * Pins a CAR file as-is, so the CID is the CAR's root and not one Pinata
- * computes. Needs a paid Pinata plan (CAR uploads are not on the free plan),
- * and Pinata imports the CAR asynchronously after this returns.
+ * computes. Needs a paid Pinata plan (CAR uploads are not on the free plan).
+ * Pinata checks and imports the CAR after this returns, see waitUntilPinned.
  */
 export async function pinCar(car: Uint8Array, name: string): Promise<string> {
   const pinata = getClient()
@@ -51,6 +52,31 @@ export async function pinCar(car: Uint8Array, name: string): Promise<string> {
   const result = await pinata.upload.public.file(file).name(name).car()
   logger.info('pinata: CAR pinned', { cid: result.cid, name })
   return result.cid
+}
+
+/**
+ * True when Pinata lists the CID. It lists a CAR's root once it has validated
+ * and imported the CAR
+ * (https://docs.pinata.cloud/files/uploading-files#upload-by-car-file).
+ */
+export async function isPinned(cid: string): Promise<boolean> {
+  const { files } = await getClient().files.public.list().cid(cid)
+  return files.some((file) => file.cid === cid)
+}
+
+const IMPORT_POLL_MS = 2_000
+const IMPORT_POLLS = 10
+
+/** Waits up to 20 seconds for Pinata to list the CID. */
+export async function waitUntilPinned(cid: string): Promise<boolean> {
+  for (let poll = 1; ; poll++) {
+    const pinned = await isPinned(cid).catch((err) => {
+      logger.warn('pinata: could not look up a CID', { cid, err: `${err}` })
+      return false
+    })
+    if (pinned || poll === IMPORT_POLLS) return pinned
+    await sleep(IMPORT_POLL_MS)
+  }
 }
 
 /**
@@ -64,9 +90,10 @@ export async function unpinCID(cid: string): Promise<void> {
     logger.warn('pinata: no file found for CID, skipping unpin', { cid })
     return
   }
-  const fileId = list.files[0].id
-  await pinata.files.public.delete([fileId])
-  logger.info('pinata: CID unpinned', { cid, fileId })
+  // a CAR sent again while its first import was running can be listed twice
+  const fileIds = list.files.map(({ id }) => id)
+  await pinata.files.public.delete(fileIds)
+  logger.info('pinata: CID unpinned', { cid, fileIds })
 }
 
 /**
