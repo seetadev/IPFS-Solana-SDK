@@ -10,15 +10,23 @@ const { GetQuoteForFileUpload } = await import(
 )
 
 const MIN_DAYS = 7
+const RATE = 1e-8
 const realSelect = db.select
 const realFetch = globalThis.fetch
 
 beforeAll(() => {
+  // one row that answers both the quote's and getPricingConfig's queries
   const rows = [
-    { MINIMUM_DURATION_UNIT: MIN_DAYS, RATE_PER_BYTE_PER_UNIT: 1e-8 },
+    {
+      MINIMUM_DURATION_UNIT: MIN_DAYS,
+      RATE_PER_BYTE_PER_UNIT: RATE,
+      minDurationDays: MIN_DAYS,
+      ratePerBytePerDay: RATE,
+    },
   ]
   ;(db as unknown as { select: unknown }).select = () => ({
-    from: async () => rows,
+    from: () =>
+      Object.assign(Promise.resolve(rows), { limit: async () => rows }),
   })
   globalThis.fetch = (async () =>
     new Response(JSON.stringify({ solana: { usd: 100 } }), {
@@ -51,25 +59,24 @@ const quote = async (query: Record<string, string>) => {
   return res
 }
 
+const tooShort = {
+  quoteObject: null,
+  success: false,
+  message: 'Minimum storage duration is 7 days',
+}
+
 describe('GET /pricing/quote duration', () => {
-  it.each([
-    'sol',
-    'fil',
-  ])('%s: returns 400 for a duration below the minimum', async (chain) => {
-    const res = await quote({ size: '1000', duration: '3', chain })
-    expect(res.statusCode).toBe(400)
-    expect(res.body).toEqual({
-      quoteObject: null,
-      success: false,
-      message: 'Minimum storage duration is 7 days',
-    })
+  it('sol: returns 400 for a duration below the minimum', async () => {
+    // sol is also the default chain
+    for (const chain of ['sol', '']) {
+      const res = await quote({ size: '1000', duration: '3', chain })
+      expect(res.statusCode).toBe(400)
+      expect(res.body).toEqual(tooShort)
+    }
   })
 
-  it.each([
-    'sol',
-    'fil',
-  ])('%s: prices exactly the minimum duration', async (chain) => {
-    const res = await quote({ size: '1000', duration: '7', chain })
+  it('sol: prices exactly the minimum duration', async () => {
+    const res = await quote({ size: '1000', duration: '7', chain: 'sol' })
     expect(res.statusCode).toBe(200)
     expect(res.body).toMatchObject({
       success: true,
@@ -81,5 +88,31 @@ describe('GET /pricing/quote duration', () => {
     const res = await quote({ size: '1000', duration: '30' })
     expect(res.statusCode).toBe(200)
     expect(res.body).toMatchObject({ quote: { effectiveDuration: 30 } })
+  })
+
+  it('fil: prices the days requested, as the USDFC deposit charges', async () => {
+    const res = await quote({ size: '1000', duration: '3', chain: 'fil' })
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toMatchObject({
+      quote: { effectiveDuration: 3, totalCost: 1000 * 3 * RATE },
+    })
+  })
+
+  it('base: still quotes', async () => {
+    const res = await quote({ size: '1000', duration: '7', chain: 'base' })
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toMatchObject({ quote: { effectiveDuration: 7 } })
+  })
+
+  it.each([
+    '0',
+    '-5',
+    'abc',
+  ])('fil: returns 400 for a duration of %s', async (duration) => {
+    const res = await quote({ size: '1000', duration, chain: 'fil' })
+    expect(res.statusCode).toBe(400)
+    expect(res.body).toMatchObject({
+      message: '"duration" must be a positive number of days',
+    })
   })
 })
