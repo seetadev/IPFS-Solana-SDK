@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import { gatewayUrl } from '../services/storage/pinata.service.js'
 import { PaginationContext } from '../types.js'
 import { getNewStorageExpirationDate } from '../utils/constant.js'
@@ -235,23 +236,15 @@ export const batchUpdateWarningSentAt = async (depositIds: number[]) => {
  *
  * @param cid - CID of the upload/deposit to renew
  * @param duration - Number of additional days to extend storage for.
- * @param verified - the row the renewal was verified against; when given, the
- * update only applies if that row is still unchanged (returns null otherwise)
  * @returns Updated uplaod information
  */
-export const renewStorageDuration = async (
-  cid: string,
-  duration: number,
-  verified?: typeof uploads.$inferSelect,
-) => {
+export const renewStorageDuration = async (cid: string, duration: number) => {
   try {
-    const existingUpload = verified
-      ? [verified]
-      : await db
-          .select()
-          .from(uploads)
-          .where(eq(uploads.contentCid, cid))
-          .limit(1)
+    const existingUpload = await db
+      .select()
+      .from(uploads)
+      .where(eq(uploads.contentCid, cid))
+      .limit(1)
 
     if (!existingUpload || existingUpload.length === 0) {
       logger.warn('File upload with CID does not exist', { cid })
@@ -274,16 +267,7 @@ export const renewStorageDuration = async (
         warningSentAt: null,
         expiresAt: newStorageExpirationDate,
       })
-      .where(
-        verified
-          ? // compare-and-set: only the row that was checked on chain, unchanged
-            and(
-              eq(uploads.id, verified.id),
-              eq(uploads.depositKey, verified.depositKey),
-              eq(uploads.durationDays, verified.durationDays),
-            )
-          : eq(uploads.contentCid, cid),
-      )
+      .where(eq(uploads.contentCid, cid))
       .returning()
 
     return deposits[0] || null
@@ -352,6 +336,36 @@ export const saveTransaction = async (data: TransactionData) => {
     })
     return null
   }
+}
+
+/**
+ * Records a payment and applies it to its upload in one statement, so neither
+ * happens without the other. The unique transaction hash makes a payment count
+ * once, however often or concurrently it is confirmed.
+ *
+ * @returns the updated upload, or null when the hash was already recorded
+ */
+export const creditPayment = async (
+  payment: TransactionData,
+  set: PgUpdateSetSource<typeof uploads>,
+) => {
+  const recorded = db
+    .$with('recorded')
+    .as(
+      db
+        .insert(transaction)
+        .values(payment)
+        .onConflictDoNothing({ target: transaction.transactionHash })
+        .returning({ depositId: transaction.depositId }),
+    )
+  const [upload] = await db
+    .with(recorded)
+    .update(uploads)
+    .set(set)
+    .where(inArray(uploads.id, db.select().from(recorded)))
+    .returning()
+
+  return upload ?? null
 }
 
 /**

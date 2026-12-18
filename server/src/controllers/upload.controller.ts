@@ -1,16 +1,19 @@
 import * as Sentry from '@sentry/node'
 import { PublicKey } from '@solana/web3.js'
-import { and, eq, isNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
 import { configTable, uploads } from '../db/schema.js'
-import { getUserHistory, saveTransaction } from '../db/uploads.js'
+import {
+  creditPayment,
+  getUserHistory,
+  saveTransaction,
+} from '../db/uploads.js'
 import {
   getUsdfcContractAddress,
   verifyErc20Transfer,
 } from '../services/fil/verify.service.js'
 import { getSolPrice } from '../services/price/sol-price.service.js'
-import { verifyDeposit } from '../utils/solana/deposit-pda.js'
 import { PaginationContext } from '../types.js'
 import {
   DAY_TIME_IN_SECONDS,
@@ -19,6 +22,11 @@ import {
 import { getExpiryDate, getPaginationParams } from '../utils/functions.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
+import {
+  coversQuote,
+  findSolPayment,
+  TransactionNotVisibleError,
+} from '../utils/solana/deposit-pda.js'
 import { gatewayUrl, pinFiles } from '../services/storage/pinata.service.js'
 import { createDepositTransaction } from './solana.controller.js'
 
@@ -576,8 +584,8 @@ export const getUploadHistory = async (req: Request, res: Response) => {
 }
 
 /**
- * Marks a pending upload as confirmed once its deposit account on chain and the
- * given transaction check out (see verifyDeposit).
+ * Marks a pending upload as confirmed. The wallet, size, days and amount are
+ * read from the transaction (see findSolPayment) and are what gets recorded.
  * The file is already pinned on Pinata from the deposit step.
  */
 export const confirmUpload = async (req: Request, res: Response) => {
@@ -590,71 +598,77 @@ export const confirmUpload = async (req: Request, res: Response) => {
       })
     }
 
-    const existing = await db
+    const rows = await db
       .select()
       .from(uploads)
       .where(eq(uploads.contentCid, cid))
-      .limit(1)
+      .orderBy(uploads.id)
 
-    if (existing.length === 0)
+    if (rows.length === 0)
       return res.status(404).json({
         message: 'No pending upload found for this CID',
       })
 
-    if (existing[0].transactionHash)
+    const pending = rows.filter((row) => !row.transactionHash)
+    const existing = rows.filter(
+      (row) => pending.length === 0 || row.transactionHash === transactionHash,
+    )
+    if (existing.length > 0)
       return res.status(409).json({
         message: 'This upload has already been confirmed',
         deposit: existing[0],
       })
 
-    const row = existing[0]
-    const problem = await verifyDeposit(
-      {
-        wallet: row.depositKey,
-        cid,
-        fileSize: row.fileSize ?? 0,
-        durationDays: row.durationDays,
-        amount: row.depositAmount,
-      },
+    const paid = await findSolPayment(
+      pending,
+      cid,
       transactionHash,
+      'initial_deposit',
     )
-    if (problem)
+    if (typeof paid === 'string')
       return res.status(400).json({
-        message: `Deposit could not be verified on chain: ${problem}`,
+        message: `Deposit could not be verified on chain: ${paid}`,
       })
 
-    // compare-and-set: only activate the row that was verified, if the deposit
-    // step has not rewritten it and nothing confirmed it in the meantime
-    const [confirmedUpload] = await db
-      .update(uploads)
-      .set({ transactionHash, deletionStatus: 'active' })
-      .where(
-        and(
-          eq(uploads.id, row.id),
-          isNull(uploads.transactionHash),
-          eq(uploads.depositKey, row.depositKey),
-          eq(uploads.durationDays, row.durationDays),
-          eq(uploads.depositAmount, row.depositAmount),
-          row.fileSize === null
-            ? isNull(uploads.fileSize)
-            : eq(uploads.fileSize, row.fileSize),
-        ),
-      )
-      .returning()
+    const { row } = paid
+    if ((paid.fileSize ?? 0) < (row.fileSize ?? 0))
+      return res.status(400).json({
+        message:
+          'Deposit could not be verified on chain: it covers fewer bytes than the upload',
+      })
+    // Paying what the row was quoted is always enough. Otherwise (the row was
+    // quoted again before the payment landed, or the client changed the
+    // instruction) the days paid for must be worth the amount.
+    const asQuoted =
+      paid.days <= row.durationDays && paid.amount >= row.depositAmount
+    if (!asQuoted && !(await coversQuote(row.fileSize, paid.days, paid.amount)))
+      return res.status(400).json({
+        message: `Deposit could not be verified on chain: ${paid.amount} lamports do not cover ${paid.days} days`,
+      })
+
+    const confirmedUpload = await creditPayment(
+      {
+        depositId: row.id,
+        contentCid: cid,
+        transactionHash,
+        transactionType: 'initial_deposit',
+        amountInLamports: paid.amount,
+        durationDays: paid.days,
+      },
+      {
+        transactionHash,
+        deletionStatus: 'active',
+        depositKey: paid.wallet,
+        depositAmount: paid.amount,
+        durationDays: paid.days,
+        expiresAt: getExpiryDate(paid.days),
+      },
+    )
 
     if (!confirmedUpload)
       return res.status(409).json({
-        message: 'Upload changed while confirming it, try again',
+        message: 'This transaction has already been recorded',
       })
-
-    await saveTransaction({
-      depositId: confirmedUpload.id,
-      contentCid: cid,
-      transactionHash,
-      transactionType: 'initial_deposit',
-      amountInLamports: confirmedUpload.depositAmount,
-      durationDays: confirmedUpload.durationDays,
-    })
 
     const url = gatewayUrl(
       cid,
@@ -670,6 +684,10 @@ export const confirmUpload = async (req: Request, res: Response) => {
       url,
     })
   } catch (err) {
+    if (err instanceof TransactionNotVisibleError)
+      return res.status(503).json({
+        message: 'The transaction is not visible on chain yet, try again',
+      })
     Sentry.captureException(err)
     logger.error('Error confirming upload', {
       error: err instanceof Error ? err.message : String(err),

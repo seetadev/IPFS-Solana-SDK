@@ -1,9 +1,13 @@
 import * as Sentry from '@sentry/node'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
 import { configTable, uploads } from '../db/schema.js'
-import { renewStorageDuration, saveTransaction } from '../db/uploads.js'
+import {
+  creditPayment,
+  renewStorageDuration,
+  saveTransaction,
+} from '../db/uploads.js'
 import {
   getUsdfcContractAddress,
   verifyErc20Transfer,
@@ -19,7 +23,11 @@ import {
 } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
-import { verifyDeposit } from '../utils/solana/deposit-pda.js'
+import {
+  coversQuote,
+  findSolPayment,
+  TransactionNotVisibleError,
+} from '../utils/solana/deposit-pda.js'
 import { createStorageRenewalTransaction } from './solana.controller.js'
 
 /**
@@ -187,78 +195,64 @@ export const renewStorage = async (req: Request, res: Response) => {
 }
 
 /**
- * Confirm storage duration renewal once the deposit on chain covers the new
- * total duration and the given transaction touched it (see verifyDeposit).
+ * Confirm a storage renewal. The wallet, days and cost are read from the
+ * transaction (see findSolPayment), so what was paid for is what is credited;
+ * a duration in the request is ignored.
  */
 export const confirmStorageRenewal = async (req: Request, res: Response) => {
   try {
-    const { cid, transactionHash, duration } = req.body
+    const { cid, transactionHash } = req.body
 
-    if (!cid || !transactionHash || !duration)
+    if (!cid || !transactionHash)
       return res.status(400).json({
-        message: 'CID, transactionHash, and duration are required',
+        message: 'CID and transactionHash are required',
       })
 
-    const days = Number(duration)
-    if (!Number.isInteger(days) || days <= 0)
-      return res.status(400).json({
-        message: 'Duration must be a whole number of days',
-      })
-
-    const [row] = await db
+    const rows = await db
       .select()
       .from(uploads)
-      .where(eq(uploads.contentCid, cid))
-      .limit(1)
-    if (!row)
+      .where(
+        and(eq(uploads.contentCid, cid), isNotNull(uploads.transactionHash)),
+      )
+      .orderBy(uploads.id)
+    if (rows.length === 0)
       return res.status(404).json({
         message: 'Upload not available',
       })
 
-    // extend_storage_duration adds `days` to the deposit's duration_days on chain
-    const problem = await verifyDeposit(
-      {
-        wallet: row.depositKey,
-        cid,
-        fileSize: row.fileSize ?? 0,
-        durationDays: row.durationDays + days,
-        amount: row.depositAmount,
-      },
-      transactionHash,
-    )
-    if (problem)
+    const paid = await findSolPayment(rows, cid, transactionHash, 'renewal')
+    if (typeof paid === 'string')
       return res.status(400).json({
-        message: `Renewal could not be verified on chain: ${problem}`,
+        message: `Renewal could not be verified on chain: ${paid}`,
+      })
+    if (!(await coversQuote(paid.row.fileSize, paid.days, paid.amount)))
+      return res.status(400).json({
+        message: `Renewal could not be verified on chain: ${paid.amount} lamports do not cover ${paid.days} days`,
       })
 
-    const { ratePerBytePerDay } = await getPricingConfig()
-    const solPrice = await getSolPrice()
-    const amountInLamports = getAmountInLamportsFromUSD(
-      Number(row.fileSize),
-      ratePerBytePerDay,
-      days,
-      solPrice,
+    const updated = await creditPayment(
+      {
+        depositId: paid.row.id,
+        contentCid: cid,
+        transactionHash,
+        transactionType: 'renewal',
+        amountInLamports: paid.amount,
+        durationDays: paid.days,
+      },
+      {
+        // relative, so renewals confirmed at the same time both count
+        durationDays: sql`${uploads.durationDays} + ${paid.days}::int`,
+        expiresAt: sql`greatest(${uploads.expiresAt}, (now() at time zone 'utc')::date) + ${paid.days}::int`,
+        deletionStatus: 'active',
+        warningSentAt: null,
+        depositKey: paid.wallet,
+      },
     )
-
-    // Compare-and-set on the verified row: if it changed since the check (for
-    // example a parallel confirm with the same signature already added the
-    // days), nothing is updated and the request is refused.
-    const updated = await renewStorageDuration(cid, days, row)
 
     if (!updated)
       return res.status(409).json({
-        message: 'Upload changed while confirming the renewal, try again',
+        message: 'This transaction has already been recorded',
       })
-
-    // Add renewal transaction to audit trail
-    await saveTransaction({
-      depositId: updated.id,
-      contentCid: cid,
-      transactionHash: transactionHash,
-      transactionType: 'renewal',
-      amountInLamports: amountInLamports,
-      durationDays: days,
-    })
 
     return res.status(200).json({
       message: 'Storage renewed successfully',
@@ -271,6 +265,10 @@ export const confirmStorageRenewal = async (req: Request, res: Response) => {
       ),
     })
   } catch (error) {
+    if (error instanceof TransactionNotVisibleError)
+      return res.status(503).json({
+        message: 'The transaction is not visible on chain yet, try again',
+      })
     logger.error('Error confirming renewal', {
       error: error instanceof Error ? error.message : String(error),
     })
