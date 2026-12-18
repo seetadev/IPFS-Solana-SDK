@@ -1,11 +1,11 @@
 ---
 title: 'Agent Payments (x402)'
-description: 'Store files autonomously and pay with USDC on Base — no human intervention required'
+description: 'Store files autonomously and pay with USDC on Base or Solana — no human intervention required'
 ---
 
 ## Overview
 
-`@toju.network/x402` implements the [x402 protocol](https://x402.org) for autonomous storage payments. An agent instantiates `AgentClient` with a funded Base wallet, calls `store()`, and the SDK handles the full payment negotiation automatically — no wallet prompts, no manual signing steps.
+`@toju.network/x402` implements the [x402 protocol](https://x402.org) for autonomous storage payments. An agent instantiates `AgentClient` with a wallet that holds USDC on Base or Solana, calls `store()`, and the SDK handles the full payment negotiation automatically — no wallet prompts, no manual signing steps.
 
 The flow under the hood:
 
@@ -17,13 +17,13 @@ The flow under the hood:
     Server responds with `402 Payment Required` and a price quote in USDC
   </Step>
   <Step title="Sign off-chain">
-    SDK signs an EIP-3009 authorization (no on-chain transaction yet)
+    SDK signs the payment without sending it: an EIP-3009 authorization on Base, or a partially signed USDC transfer on Solana
   </Step>
   <Step title="Retry with payment">
     SDK retries the request with the signed payment header attached
   </Step>
   <Step title="Facilitator settles">
-    Coinbase's public facilitator verifies and settles the USDC transfer on Base
+    The x402 facilitator verifies the payment, sends the USDC transfer and pays the network fee
   </Step>
   <Step title="File stored">
     Server pins to IPFS and returns the CID
@@ -53,7 +53,39 @@ console.log(result.cid)       // bafy...
 console.log(result.expiresAt) // 2025-06-01T00:00:00.000Z
 ```
 
-Your agent's wallet needs USDC on Base to pay. At our rate of 3×10⁻¹² USD/byte/day, storing 1 MB for 30 days costs about **$0.0001**.
+Your agent's wallet needs USDC on the chain it pays with. At our rate of 3×10⁻¹² USD/byte/day, storing 1 MB for 30 days costs about **$0.0001**.
+
+## Pay with USDC on Solana
+
+Pass `chain: 'solana'` and a `@solana/kit` signer instead of an EVM private key:
+
+```shell
+pnpm add @solana/kit
+```
+
+```ts
+import { createKeyPairSignerFromBytes, getBase58Encoder } from '@solana/kit'
+import { createAgentClient } from '@toju.network/x402'
+
+// 64-byte secret key, base58-encoded (the format Phantom and Solflare export)
+const signer = await createKeyPairSignerFromBytes(
+  getBase58Encoder().encode(process.env.AGENT_SOLANA_SECRET_KEY!)
+)
+
+const client = createAgentClient({
+  chain: 'solana',
+  signer,
+  environment: 'mainnet',
+})
+
+const result = await client.store(file, { durationDays: 30 })
+```
+
+Everything else works the same on both chains.
+
+<Note>
+  Paying on Solana needs a `@toju.network/x402` release newer than 0.1.0.
+</Note>
 
 ## createAgentClient
 
@@ -65,17 +97,34 @@ const client = createAgentClient(options)
 
 ### Options
 
-<ParamField path="privateKey" type="`0x${string}`" required>
-  EVM private key for the agent's wallet. Must hold USDC on Base to pay for storage.
+<ParamField path="environment" type="'mainnet' | 'sepolia'" required>
+  Target environment. `'mainnet'` uses real USDC, `'sepolia'` uses test USDC. See the table below for the networks.
 </ParamField>
 
-<ParamField path="environment" type="'mainnet' | 'sepolia'" required>
-  Target environment. `'mainnet'` uses Base Mainnet with real USDC. `'sepolia'` uses Base Sepolia with test USDC.
+<ParamField path="chain" type="'base' | 'solana'" default="base">
+  Chain the agent pays on
+</ParamField>
+
+<ParamField path="privateKey" type="`0x${string}`">
+  EVM private key for the agent's wallet. Required on Base. The wallet must hold USDC on Base.
+</ParamField>
+
+<ParamField path="signer" type="TransactionSigner">
+  `@solana/kit` signer for the agent's wallet. Required with `chain: 'solana'`. The wallet must hold USDC on Solana.
+</ParamField>
+
+<ParamField path="rpcUrl" type="string">
+  Solana RPC used to build the payment. Only with `chain: 'solana'`. Defaults to the public RPC of the network.
 </ParamField>
 
 <ParamField path="endpoint" type="string">
   Optional override for the toju API endpoint. You will rarely need this.
 </ParamField>
+
+| `environment` | `chain: 'base'` | `chain: 'solana'` |
+|---|---|---|
+| `mainnet` | Base Mainnet | Solana mainnet |
+| `sepolia` | Base Sepolia | Solana devnet |
 
 ## estimateStorageCost
 
@@ -94,12 +143,14 @@ console.log(estimate.usd)  // '0.00'
 ### Parameters
 
 <ParamField path="sizeInBytes" type="number" required>
-  Raw byte count of the file
+  Raw byte count of the file, up to 100 MiB
 </ParamField>
 
 <ParamField path="durationDays" type="number" required>
-  How long to keep the file on IPFS
+  How long to keep the file on IPFS, in whole days: at least 7, at most 3650
 </ParamField>
+
+It throws when the size or duration is outside these limits, with the server's reason in the message.
 
 ### Response
 
@@ -122,16 +173,16 @@ const result = await client.store(file, { durationDays: 30 })
 ### Parameters
 
 <ParamField path="file" type="File" required>
-  The file to upload. Use the standard Web API `File` object — works in Node.js 20+ and all modern runtimes.
+  The file to upload, up to 100 MiB. Use the standard Web API `File` object — works in Node.js 20+ and all modern runtimes.
 </ParamField>
 
 <ParamField path="options.durationDays" type="number" required>
-  Storage duration in days
+  Storage duration in whole days: at least 7, at most 3650
 </ParamField>
 
 ### Response
 
-`store` throws if the upload or payment fails (any non-2xx response).
+`store` throws if the upload or payment fails (any non-2xx response). A size or duration outside the limits is refused before the agent is asked to pay.
 
 <ResponseField name="cid" type="string">
   IPFS content identifier for the uploaded file (e.g. `bafybei...`)
@@ -149,22 +200,24 @@ const result = await client.store(file, { durationDays: 30 })
   File size in bytes
 </ResponseField>
 
-## USDC on Base
+## USDC Contracts
 
-USDC uses 6 decimal places on all EVM chains (Circle standard). The SDK and server handle conversion automatically.
+USDC uses 6 decimal places on Base and Solana. The SDK and server handle conversion automatically.
 
 | Network | USDC Contract |
 |---|---|
 | Base Mainnet | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
 | Base Sepolia | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
+| Solana mainnet | `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` |
+| Solana devnet | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` |
 
 <Info>
-  Your agent wallet needs enough USDC to cover the storage cost, plus a small amount of ETH on Base for gas. Gas fees on Base are typically under $0.001 per transaction.
+  Your agent's wallet needs only enough USDC to cover the storage cost. The facilitator pays the network fee, so it needs no ETH or SOL. Get test USDC for Base Sepolia or Solana devnet from [Circle's faucet](https://faucet.circle.com/).
 </Info>
 
 ## AI Agent Integrations
 
-`@toju.network/x402` works with any AI agent framework that can hold an EVM private key and execute TypeScript. The SDK handles all payment logic — you just need to wrap it as a tool or action.
+`@toju.network/x402` works with any AI agent framework that can hold an EVM or Solana key and execute TypeScript. The SDK handles all payment logic — you just need to wrap it as a tool or action.
 
 ### LangChain
 
@@ -191,7 +244,7 @@ const storeFileTool = tool(
   },
   {
     name: "store_file_ipfs",
-    description: "Store a file on IPFS via decentralized storage and pay with USDC autonomously on Base.",
+    description: "Store a file on IPFS via decentralized storage and pay with USDC autonomously.",
     schema: z.object({
       filePath: z.string().describe("Absolute path to the file to store"),
       durationDays: z.number().describe("How many days to store the file"),
