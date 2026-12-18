@@ -137,6 +137,8 @@ With `SUPABASE_URL` and `SUPABASE_ANON_KEY` (the project's publishable key) set,
 3. Keep the Web3 rate limit on and consider CAPTCHA; wallet accounts are free to create.
 4. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `ui/.env` to the same project.
 
+Setting `SUPABASE_URL` on the server is the step that breaks callers without a token: they get a 401 for Solana history. Set it last, after the UI is deployed with its two variables and SDK users have moved to a `@toju.network/sol` version that takes an `accessToken`. The token has to come from the same Supabase project, so another app needs that project's URL and publishable key, and its own URL in the Redirect URLs. Unset it to open the route again.
+
 ### Storacha Setup
 
 Generate `STORACHA_KEY` and `STORACHA_PROOF`:
