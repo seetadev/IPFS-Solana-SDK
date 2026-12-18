@@ -3,6 +3,7 @@ import { gatewayUrl } from '../services/storage/pinata.service.js'
 import { PaginationContext } from '../types.js'
 import { getNewStorageExpirationDate } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
+import { publicUpload } from '../utils/public-upload.js'
 import { db } from './db.js'
 import { transaction, uploads } from './schema.js'
 
@@ -61,10 +62,8 @@ export const getUserHistory = async (
     const buildPageUrl = (p: number) =>
       `${ctx?.baseUrl}${ctx?.path}?userAddress=${userAddress}&page=${p}&limit=${limit}&chain=${chain}`
 
-    // this endpoint is unauthenticated: anyone can ask for any wallet, so
-    // personal data (the notification email) stays out of the response
-    const records = data.map(({ userEmail: _email, ...record }) => ({
-      ...record,
+    const records = data.map((record) => ({
+      ...publicUpload(record),
       url: gatewayUrl(
         record.contentCid,
         record.fileType === 'directory'

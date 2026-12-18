@@ -17,6 +17,7 @@ import {
   getNewStorageExpirationDate,
   ONE_BILLION_LAMPORTS,
 } from '../utils/constant.js'
+import { publicUpload } from '../utils/public-upload.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
 import { createStorageRenewalTransaction } from './solana.controller.js'
@@ -226,7 +227,7 @@ export const confirmStorageRenewal = async (req: Request, res: Response) => {
 
     return res.status(200).json({
       message: 'Storage renewed successfully',
-      deposit: updated,
+      deposit: publicUpload(updated),
       url: gatewayUrl(
         updated.contentCid,
         updated.fileType === 'directory'
@@ -397,7 +398,7 @@ export const confirmRenewalUsdFC = async (req: Request, res: Response) => {
     return res.status(200).json({
       verified: true,
       message: 'Storage renewed successfully with USDFC',
-      deposit: updated,
+      deposit: publicUpload(updated),
       url: gatewayUrl(
         updated.contentCid,
         updated.fileType === 'directory'
