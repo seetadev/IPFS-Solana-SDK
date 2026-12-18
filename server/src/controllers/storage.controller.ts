@@ -58,6 +58,10 @@ export const getStorageRenewalCost = async (req: Request, res: Response) => {
     const deposit =
       deposits.find((row) => (row.paymentChain ?? 'sol') === chain) ??
       deposits[0]
+    if (deposit.paymentChain === 'stripe')
+      return res.status(400).json({
+        message: `This upload was paid for by card and cannot be renewed. It is kept until ${deposit.expiresAt}, and can be uploaded again once it has been removed`,
+      })
     const fileSizeInBytes = deposit.fileSize || 0
     const days = parseInt(duration as string, 10)
 
