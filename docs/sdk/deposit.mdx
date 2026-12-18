@@ -85,6 +85,10 @@ const result = await client.createDeposit({
   Optional directory name for multi-file uploads
 </ParamField>
 
+<ParamField path="payFirst" type="boolean" default="false">
+  Pay before uploading. The SDK computes the CID, pays, then uploads the files, up to 90 MiB. See [Pay before uploading](#pay-before-uploading)
+</ParamField>
+
 ### Response
 
 `createDeposit` does not throw when the upload or transaction fails. It catches the error and returns `{ success: false, error }`, so always check `result.success`.
@@ -116,6 +120,34 @@ const result = await client.createDeposit({
 <ResponseField name="error" type="string">
   Error message (only if success is false)
 </ResponseField>
+
+## Pay before uploading
+
+By default the files are uploaded and pinned before the payment. With `payFirst: true` the SDK computes the CID itself, pays, and only then uploads, so nothing is stored for an unpaid upload:
+
+```ts
+import { PaymentNotRecordedError } from '@toju.network/sol';
+
+const result = await client.createDeposit({
+  file: files,
+  durationDays: 30,
+  payer: publicKey,
+  payFirst: true,
+  signTransaction,
+});
+
+if (!result.success && result.signature) {
+  // paid, but not stored yet: upload the same files again, without a payment
+  try {
+    await client.resumeUpload({ file: files, signature: result.signature });
+  } catch (error) {
+    if (!(error instanceof PaymentNotRecordedError)) throw error;
+    // still not stored: keep error.signature and try again later
+  }
+}
+```
+
+If you lost the signature, call `createDeposit({ payFirst: true })` again with the same files and wallet: it finds the payment on chain and finishes the upload instead of paying again. An upload can hold up to 90 MiB and 20,000 IPFS blocks (about one per file, plus one per MiB); more is refused before the payment. The server has to support it, otherwise `result.error` says `This server does not accept pay-first uploads` and nothing is paid.
 
 ## Complete Example
 

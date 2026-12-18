@@ -125,6 +125,34 @@ const result = await client.createDeposit({
 
 **Tip:** Check if the user's wallet balance covers the estimated cost before calling `createDeposit`.
 
+### Pay before uploading
+
+By default the files are uploaded and pinned before the payment. With `payFirst: true` the SDK computes the CID itself, pays, and only then uploads, so nothing is stored for an unpaid upload:
+
+```ts
+import { PaymentNotRecordedError } from '@toju.network/sol';
+
+const result = await client.createDeposit({
+  file: files,
+  durationDays: 30,
+  payer: publicKey,
+  payFirst: true,
+  signTransaction,
+});
+
+if (!result.success && result.signature) {
+  // paid, but not stored yet: upload the same files again, without a payment
+  try {
+    await client.resumeUpload({ file: files, signature: result.signature });
+  } catch (error) {
+    if (!(error instanceof PaymentNotRecordedError)) throw error;
+    // still not stored: keep error.signature and try again later
+  }
+}
+```
+
+If you lost the signature, call `createDeposit({ payFirst: true })` again with the same files and wallet: it finds the payment on chain and finishes the upload instead of paying again. An upload can hold up to 90 MiB and 20,000 IPFS blocks (about one per file, plus one per MiB); more is refused before the payment. The server has to support it, otherwise `result.error` says `This server does not accept pay-first uploads` and nothing is paid.
+
 ## Upload history
 
 ```ts
@@ -136,7 +164,7 @@ console.log(history.totalPages);
 console.log(history.next);       // URL of the next page, or null
 ```
 
-The response is `{ data, total, page, pageSize, totalPages, next, prev, userAddress }`. Each upload includes: file name, size, type, CID (`contentCid`), expiration date (`expiresAt`), deletion status (`active` | `warned` | `deleted`) and transaction hash.
+The response is `{ data, total, page, pageSize, totalPages, next, prev, userAddress }`. Each upload includes: file name, size, type, CID (`contentCid`), expiration date (`expiresAt`), deletion status (`pending` | `awaiting_car` | `importing_car` | `active` | `warned` | `deleted`) and transaction hash.
 
 ## Storage renewal
 
