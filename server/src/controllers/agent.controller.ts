@@ -41,6 +41,13 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
       return res.status(400).json({ message: query.message })
     const { size, duration } = query
 
+    // the price was computed from size; the route stops larger files, this
+    // stops smaller ones (no settlement happens on a 400)
+    if (file.size !== size)
+      return res.status(400).json({
+        message: `"size" is ${size} but the uploaded file is ${file.size} bytes`,
+      })
+
     const fileMap: Record<string, Uint8Array> = {
       [file.originalname]: new Uint8Array(file.buffer),
     }
