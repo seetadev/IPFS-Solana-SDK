@@ -155,15 +155,10 @@ export async function findSolPayment<Row extends { depositKey: string }>(
   return 'the transaction does not pay for this upload'
 }
 
-/** True when `lamports` covers the current price of the storage (see MIN_QUOTE_SHARE). */
-export async function coversQuote(
-  fileSize: number | null,
-  days: number,
-  lamports: number,
-): Promise<boolean> {
-  if (!fileSize) return false
+/** Current price of the storage in lamports. */
+async function getQuote(fileSize: number, days: number): Promise<number> {
   const { ratePerBytePerDay } = await getPricingConfig()
-  const quote = getAmountInLamportsFromUSD(
+  return getAmountInLamportsFromUSD(
     fileSize,
     ratePerBytePerDay,
     days,
@@ -171,7 +166,16 @@ export async function coversQuote(
       throw new TryAgainError('The SOL price is not available, try again')
     }),
   )
-  return lamports >= quote * MIN_QUOTE_SHARE
+}
+
+/** True when `lamports` covers the current price of the storage (see MIN_QUOTE_SHARE). */
+export async function coversQuote(
+  fileSize: number | null,
+  days: number,
+  lamports: number,
+): Promise<boolean> {
+  if (!fileSize) return false
+  return lamports >= (await getQuote(fileSize, days)) * MIN_QUOTE_SHARE
 }
 
 /**
@@ -197,6 +201,81 @@ export async function daysPaidFor(
 }
 
 /**
+ * Days a deposit buys for a CAR of `carSize` bytes. A quote for a CAR holds a
+ * size nobody has checked, sent by anyone who names the wallet, so it counts
+ * only when it covers the real size. A payer can't take a deposit back, so one
+ * that covers neither that quote nor the current price (SOL fell a lot since)
+ * still buys the days it is worth now.
+ */
+export async function daysPaidForCar(
+  quote: {
+    fileSize: number | null
+    durationDays: number
+    depositAmount: number
+  },
+  carSize: number,
+  paid: { days: number; amount: number },
+): Promise<number> {
+  const days = await daysPaidFor(
+    {
+      fileSize: carSize,
+      durationDays: quote.durationDays,
+      depositAmount:
+        carSize <= (quote.fileSize ?? 0) ? quote.depositAmount : Infinity,
+    },
+    paid,
+  )
+  if (days > 0) return days
+  const price = await getQuote(carSize, paid.days)
+  return Math.floor((paid.days * paid.amount) / price)
+}
+
+async function getDepositAddress(wallet: string, cid: string) {
+  const { programId } = await getIdlAndProgramId()
+  return PublicKey.findProgramAddressSync(
+    [
+      Buffer.from('deposit'),
+      new PublicKey(wallet).toBuffer(),
+      Buffer.from(sha256.digest(cid)),
+    ],
+    programId,
+  )[0]
+}
+
+/**
+ * Finds the transaction in which `wallet` made its deposit for `cid`, so a
+ * client that lost the signature can still finish its upload.
+ *
+ * @returns null when it is not among the oldest transactions that name the
+ * deposit account: anyone can send some, and an RPC node may have dropped it
+ */
+export async function findDepositSignature(
+  wallet: string,
+  cid: string,
+): Promise<string | null> {
+  const history = await connection
+    .getSignaturesForAddress(
+      await getDepositAddress(wallet, cid),
+      undefined,
+      'confirmed',
+    )
+    .catch(() => {
+      throw new TryAgainError('Solana did not answer, try again')
+    })
+  const oldest = history.filter(({ err }) => !err).slice(-10)
+  for (const { signature } of oldest.reverse()) {
+    const paid = await findSolPayment(
+      [{ depositKey: wallet }],
+      cid,
+      signature,
+      'initial_deposit',
+    )
+    if (typeof paid !== 'string' && paid.isDeposit) return signature
+  }
+  return null
+}
+
+/**
  * What `wallet` has paid for `cid` so far according to its deposit account, or
  * null when it has none. The program creates that account once and never closes
  * it: later payments have to be extensions.
@@ -206,15 +285,11 @@ export async function getDeposit(
   cid: string,
 ): Promise<{ days: number; amount: number } | null> {
   const { idl, programId } = await getIdlAndProgramId()
-  const [pda] = PublicKey.findProgramAddressSync(
-    [
-      Buffer.from('deposit'),
-      new PublicKey(wallet).toBuffer(),
-      Buffer.from(sha256.digest(cid)),
-    ],
-    programId,
-  )
-  const info = await connection.getAccountInfo(pda, 'confirmed')
+  const info = await connection
+    .getAccountInfo(await getDepositAddress(wallet, cid), 'confirmed')
+    .catch(() => {
+      throw new TryAgainError('Solana did not answer, try again')
+    })
   if (!info?.owner.equals(programId)) return null
   const deposit = new BorshAccountsCoder(idl).decode<{
     duration_days: number
