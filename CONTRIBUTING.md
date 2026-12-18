@@ -119,15 +119,36 @@ Fill in your `.env`:
 
 ### Stripe Setup (optional)
 
-Card payments add `POST /upload/deposit-stripe` (multipart: `file`, `userAddress`, `duration`, optional `userEmail`), which pins the file, stores a pending upload and returns a Checkout `checkoutUrl`. The upload becomes active when Stripe calls `POST /webhooks/stripe` with a paid `checkout.session.completed` event. Prices below Stripe's $0.50 minimum are charged $0.50. After paying, Stripe sends the payer back to `BASE_URL` (default `https://toju.network`) with `?checkout=success&session_id=...`; the return URL is never taken from the request.
+Card payments use [Stripe Checkout](https://docs.stripe.com/payments/checkout). With `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` both set the server has two more routes, otherwise they answer 404:
 
-For local testing with a Stripe test-mode account and the [Stripe CLI](https://docs.stripe.com/stripe-cli):
+- `POST /upload/deposit-stripe` (multipart: `file`, `userAddress`, `duration` in seconds, optional `userEmail`) pins the file, stores a pending upload and returns a `checkoutUrl`, open for 24 hours. Prices below Stripe's $0.50 minimum are charged $0.50.
+- `POST /webhooks/stripe` activates the upload once it is paid. A payment that fits no upload (paid twice, or the upload is gone) is refunded in full; the refund carries the upload's details in its metadata and is reported to Sentry.
 
-```bash
-stripe listen --forward-to localhost:3000/webhooks/stripe   # prints the whsec_... to use as STRIPE_WEBHOOK_SECRET
-```
+No migration is needed. Downtime does not lose payments: Stripe sends a webhook again for 3 days, and the daily `/jobs/remove-debtors` run asks Stripe before it removes a pending card upload.
 
-Then open the returned `checkoutUrl` and pay with the test card `4242 4242 4242 4242`.
+**Try it in test mode**
+
+1. In the [Stripe Dashboard](https://dashboard.stripe.com) switch to a sandbox (test mode) and copy the secret key (`sk_test_...`) from Developers > API keys.
+2. Install the [Stripe CLI](https://docs.stripe.com/stripe-cli), run `stripe login`, then keep this running. It prints the webhook secret (`whsec_...`):
+
+   ```bash
+   stripe listen --events checkout.session.completed --forward-to localhost:3000/webhooks/stripe
+   ```
+
+3. Put both values in `server/.env` and start the server.
+4. Order a week of storage and open the `checkoutUrl` from the reply. Pay with card `4242 4242 4242 4242`, any future date and any CVC:
+
+   ```bash
+   curl -F file=@README.md -F userAddress=my-test-wallet -F duration=604800 localhost:3000/upload/deposit-stripe
+   ```
+
+5. The upload is now `active`:
+
+   ```bash
+   curl 'localhost:3000/upload/history?chain=stripe&userAddress=my-test-wallet'
+   ```
+
+**On a server**, add the endpoint under Developers > Webhooks instead: URL `https://<server>/webhooks/stripe`, payload style **Snapshot** (a Thin payload is ignored), and only the event `checkout.session.completed`. Use its signing secret as `STRIPE_WEBHOOK_SECRET`. Deployments that share a Stripe account need a different `BASE_URL` each, so that one does not refund payments of the other.
 
 ### Storacha Setup
 
