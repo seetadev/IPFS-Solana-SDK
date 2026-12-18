@@ -36,16 +36,18 @@ const load = async (chain: string, rows: Array<object>) => {
   return result
 }
 
-it('shows an agent upload in USDC and keeps it out of the SOL totals', async () => {
+it('shows USDC and card payments and keeps them out of the SOL totals', async () => {
   const { files, stats } = await load('sol', [
     { id: 1, depositAmount: 2_000_000_000, paymentToken: 'SOL' },
     { id: 2, depositAmount: 1_500_000, paymentToken: 'USDC' },
+    { id: 4, depositAmount: 50, paymentToken: 'USD' },
   ])
   expect(files.map(({ cost, token }) => [cost, token])).toEqual([
     [2, 'SOL'],
     [1.5, 'USDC'],
+    [0.5, 'USD'],
   ])
-  expect(stats).toMatchObject({ totalFiles: 2, totalSpent: 2, averageCost: 2 })
+  expect(stats).toMatchObject({ totalFiles: 3, totalSpent: 2, averageCost: 2 })
 })
 
 it('reads USDFC amounts with 18 decimals', async () => {
@@ -54,11 +56,4 @@ it('reads USDFC amounts with 18 decimals', async () => {
   ])
   expect(files[0]).toMatchObject({ cost: 0.003, token: 'USDFC' })
   expect(stats.totalSpent).toBe(0.003)
-})
-
-it('reads card payments in cents', async () => {
-  const { files } = await load('sol', [
-    { id: 4, depositAmount: 50, paymentToken: 'USD' },
-  ])
-  expect(files[0]).toMatchObject({ cost: 0.5, token: 'USD' })
 })
