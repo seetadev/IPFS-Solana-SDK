@@ -53,6 +53,12 @@ interface SolPayment {
   isDeposit: boolean
 }
 
+function noAnswer(err: unknown): never {
+  // not tried again here: web3.js already waited and retried a 429
+  logger.error('Could not look up a payment', { err: `${err}` })
+  throw new TryAgainError('Solana did not answer, try again')
+}
+
 async function getConfirmedTransaction(signature: string) {
   for (let attempt = 1; ; attempt++) {
     const tx = await connection
@@ -60,14 +66,7 @@ async function getConfirmedTransaction(signature: string) {
         commitment: 'confirmed',
         maxSupportedTransactionVersion: 0,
       })
-      .catch((err) => {
-        // not tried again here: web3.js already waited and retried a 429
-        logger.error('Could not look up a payment', {
-          signature,
-          err: `${err}`,
-        })
-        throw new TryAgainError('Solana did not answer, try again')
-      })
+      .catch(noAnswer)
     if (tx) return tx
     if (attempt === LOOKUP_ATTEMPTS)
       throw new TryAgainError(
@@ -259,9 +258,7 @@ export async function findDepositSignature(
       undefined,
       'confirmed',
     )
-    .catch(() => {
-      throw new TryAgainError('Solana did not answer, try again')
-    })
+    .catch(noAnswer)
   const oldest = history.filter(({ err }) => !err).slice(-10)
   for (const { signature } of oldest.reverse()) {
     const paid = await findSolPayment(
@@ -287,9 +284,7 @@ export async function getDeposit(
   const { idl, programId } = await getIdlAndProgramId()
   const info = await connection
     .getAccountInfo(await getDepositAddress(wallet, cid), 'confirmed')
-    .catch(() => {
-      throw new TryAgainError('Solana did not answer, try again')
-    })
+    .catch(noAnswer)
   if (!info?.owner.equals(programId)) return null
   const deposit = new BorshAccountsCoder(idl).decode<{
     duration_days: number
