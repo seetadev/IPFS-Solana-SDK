@@ -2,6 +2,7 @@ import { Connection, PublicKey } from '@solana/web3.js'
 import {
   DAY_TIME_IN_SECONDS,
   ENDPOINTS,
+  getClusterFromRpc,
   getEndpointForRpc,
   ONE_BILLION_LAMPORTS,
 } from './constants'
@@ -54,23 +55,41 @@ function getApiForEnvironment(env: Environment): string | undefined {
   }
 }
 
-let warnedGuessedEndpoint = false
+const warned = new Set<string>()
+
+// `useUpload` builds a client on every React render, so warn once per message
+function warnOnce(message: string) {
+  if (warned.has(message)) return
+  warned.add(message)
+  console.warn(`@toju.network/sol: ${message}`)
+}
 
 /**
- * Picks the toju API: explicit `endpoint`, then `environment`, then a guess
- * from the RPC URL (warns once per process).
+ * Picks the toju API: explicit `endpoint`, then the cluster named in the RPC
+ * URL (transactions go there, so the API has to match), then `environment`,
+ * then production.
  */
 function resolveApiEndpoint(options: ClientOptions, rpcUrl: string): string {
-  if (options.endpoint) return options.endpoint
-  const fromEnvironment = getApiForEnvironment(options.environment)
-  if (fromEnvironment) return fromEnvironment
-  if (!warnedGuessedEndpoint) {
-    warnedGuessedEndpoint = true
-    console.warn(
-      '@toju.network/sol: no known environment was given, so the API endpoint was guessed from the RPC URL. Pass `endpoint` to set it explicitly.',
-    )
+  const { endpoint, environment } = options
+  if (endpoint) return endpoint
+
+  const cluster = getClusterFromRpc(rpcUrl)
+  if (cluster) {
+    const api = getEndpointForRpc(rpcUrl)
+    if (environment && environment !== cluster)
+      warnOnce(
+        `environment is "${environment}" but rpcUrl points to "${cluster}". Transactions go to ${cluster}, so the API for it is used (${api}). Make the two match, or pass \`endpoint\` to choose the API.`,
+      )
+    return api
   }
-  return getEndpointForRpc(rpcUrl)
+
+  const fromEnvironment = getApiForEnvironment(environment)
+  if (fromEnvironment) return fromEnvironment
+  const api = getEndpointForRpc(rpcUrl)
+  warnOnce(
+    `no known environment was given and rpcUrl names no cluster, so the API was guessed (${api}). Pass \`environment\` or \`endpoint\`.`,
+  )
+  return api
 }
 
 export interface ClientOptions {
