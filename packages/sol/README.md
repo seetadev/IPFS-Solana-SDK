@@ -67,10 +67,10 @@ const UploadComponent = () => {
 ## Environments
 
 ```ts
-import { Environment } from '@toju.network/sol';
+import { useUpload, Environment } from '@toju.network/sol';
 
-const client = useUpload(Environment.testnet);  // Solana testnet
-const client = useUpload(Environment.mainnet);  // Solana Mainnet
+const testnet = useUpload(Environment.testnet); // Solana testnet
+const mainnet = useUpload(Environment.mainnet); // Solana Mainnet
 ```
 
 You can also pass a custom API endpoint and RPC URL (arguments: `environment`, `endpoint`, `rpcUrl`):
@@ -89,7 +89,7 @@ const estimate = await client.estimateStorageCost(files, 30 * 86400); // 30 days
 console.log(`Cost: ${estimate.sol} SOL (${estimate.lamports} lamports)`);
 ```
 
-It returns `{ sol, lamports }`. Use `getSolPrice()` if you want a USD figure.
+It returns `{ sol, lamports }`. Use `getSolPrice()` if you want a USD figure. It throws when the server refuses the quote, for example when the duration is below the minimum (7 days).
 
 **Note:** `estimateStorageCost` in this package takes seconds, while `@toju.network/fil` and `@toju.network/x402` take days. `createDeposit({ durationDays })` and the renewal methods take days.
 
@@ -108,7 +108,7 @@ const result = await client.createDeposit({
 });
 ```
 
-`createDeposit` does not throw when the upload or transaction fails. It returns `{ success: false, error }`, so always check `result.success`.
+`createDeposit` does not throw when the upload or transaction fails. It returns `{ success: false, error }`, so always check `result.success`. If `result.signature` is also set, the payment was sent and may have gone through: keep the signature and do not pay again.
 
 **Tip:** Check if the user's wallet balance covers the estimated cost before calling `createDeposit`.
 
@@ -149,7 +149,22 @@ const result = await client.renewStorageDuration({
 });
 ```
 
-`getStorageRenewalCost` returns `null` if the quote request fails. `renewStorageDuration` throws if the renewal request, signing or sending fails, but it does not check that the transaction succeeded or that the server recorded the renewal, so `success: true` alone does not prove the renewal landed.
+`getStorageRenewalCost` returns `null` if the quote request fails. `renewStorageDuration` resolves once the renewal is paid and the server recorded it, and throws otherwise.
+
+A `PaymentNotRecordedError` means the payment was sent and may have gone through. Do not renew again: record it with its signature, which sends no new payment.
+
+```ts
+import { PaymentNotRecordedError } from '@toju.network/sol';
+
+try {
+  await client.renewStorageDuration({ cid, duration: 30, payer: publicKey, signTransaction });
+} catch (error) {
+  if (!(error instanceof PaymentNotRecordedError)) throw error;
+  await client.confirmRenewal({ cid, duration: 30, signature: error.signature });
+}
+```
+
+If `confirmRenewal` throws too, keep the signature and call it again later. If the transaction is not on Solana Explorer after a few minutes, it never landed and nothing was paid. Any other error means nothing was renewed, and it is safe to try again.
 
 Renewal keeps the same CID — existing links stay valid.
 
