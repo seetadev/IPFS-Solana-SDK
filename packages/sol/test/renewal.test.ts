@@ -30,6 +30,8 @@ let firstConfirms: Array<number | Error> = []
 let calls: string[] = []
 let bodies: unknown[] = []
 let delays: number[] = []
+/** the signature a 409 says the upload was confirmed with */
+let confirmedBy = SIGNATURE
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -44,6 +46,7 @@ beforeEach(() => {
   delays = []
   firstConfirms = []
   confirmRenewalStatus = 200
+  confirmedBy = SIGNATURE
   console.error = () => {}
   // run the retry delays at once
   globalThis.setTimeout = ((fn: () => void, ms: number) => {
@@ -83,7 +86,15 @@ beforeEach(() => {
       if (next instanceof Error) throw next
       return next === 200
         ? json({ url: 'https://gateway/ipfs/x' })
-        : json({ message: 'Transaction not found' }, next)
+        : json(
+            {
+              message: 'Transaction not found',
+              ...(next === 409 && {
+                deposit: { transactionHash: confirmedBy },
+              }),
+            },
+            next,
+          )
     }
     throw new Error(`unexpected fetch ${url}`)
   }) as typeof fetch
@@ -244,6 +255,11 @@ describe('renewStorageTxn', () => {
     assert.deepEqual(delays, [1000, 2000])
   })
 
+  it('succeeds when an earlier attempt was recorded but its answer was lost', async () => {
+    firstConfirms = [new TypeError('fetch failed'), 409]
+    assert.equal((await renew(fakeConnection())).success, true)
+  })
+
   it('gives up with the signature after 4 attempts', async () => {
     firstConfirms = Array(4).fill(new TypeError('fetch failed'))
     const err = await notRecorded(renew(fakeConnection()), /fetch failed/)
@@ -308,6 +324,19 @@ describe('createDepositTxn after the payment is sent', () => {
     const result = await deposit(fakeConnection())
     assert.equal(result.success, true)
     assert.equal(bodies.length, 2)
+  })
+
+  it('succeeds on a 409 only when this payment confirmed the upload', async () => {
+    firstConfirms = [new TypeError('fetch failed'), 409]
+    const result = await deposit(fakeConnection())
+    assert.equal(result.success, true)
+    assert.equal(result.cid, CID)
+
+    firstConfirms = [409]
+    confirmedBy = 'another-signature'
+    const other = await deposit(fakeConnection())
+    assert.equal(other.success, false)
+    assert.equal(other.signature, SIGNATURE)
   })
 
   it('returns no signature when the transaction failed on chain', async () => {

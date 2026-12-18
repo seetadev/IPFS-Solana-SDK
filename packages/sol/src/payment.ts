@@ -143,9 +143,14 @@ export async function createDepositTxn(
 
       if (!confirmRes.ok) {
         const errorData = await confirmRes.json().catch(() => ({}))
-        throw new Error(
-          errorData.message || 'Failed to confirm upload on server',
-        )
+        // an earlier attempt was confirmed, only its answer was lost
+        const isConfirmed =
+          confirmRes.status === 409 &&
+          errorData.deposit?.transactionHash === signature
+        if (!isConfirmed)
+          throw new Error(
+            errorData.message || 'Failed to confirm upload on server',
+          )
       }
     } catch (err) {
       console.error('Failed to confirm upload:', err)
@@ -335,7 +340,8 @@ export async function confirmRenewalTxn(
   }
 
   const confirmationData = await response.json().catch(() => ({}))
-  if (!response.ok)
+  // 409: an earlier attempt already recorded this signature
+  if (!response.ok && response.status !== 409)
     throw renewalNotRecorded(
       signature,
       confirmationData?.message || `HTTP ${response.status}`,
