@@ -28,12 +28,16 @@ export interface UploadedFile {
   signature: string
   duration: number
   cost: number
+  /** token `cost` is in */
+  token: 'SOL' | 'USDFC' | 'USDC'
   status: 'active' | 'expired' | 'pending'
 }
 
 export interface DashboardStats {
   totalFiles: number
   totalStorage: number
+  /** spent in the selected chain's own token (SOL or USDFC) */
   totalSpent: number
+  averageCost: number
   activeFiles: number
 }

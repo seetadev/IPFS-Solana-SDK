@@ -24,6 +24,8 @@ function context(
   return {
     paymentPayload: {} as SettleResultContext['paymentPayload'],
     requirements: {} as SettleResultContext['requirements'],
+    declaredExtensions: {},
+    phase: 'after-handler',
     result: {
       success: true,
       transaction: '0xabc123',
@@ -173,7 +175,6 @@ describe('createSettlementRecorder', () => {
 describe('reportSettlementError', () => {
   it('logs without recovering, so the library still fails the request', async () => {
     await expect(
-      // the library passes only these three fields to a failure hook
       reportSettlementError({
         paymentPayload: {
           payload: { authorization: { from: '0xpayer' } },
@@ -181,6 +182,8 @@ describe('reportSettlementError', () => {
         requirements: {
           network: BASE_SEPOLIA,
         } as unknown as SettleResultContext['requirements'],
+        declaredExtensions: {},
+        phase: 'after-handler',
         error: new Error('facilitator unreachable'),
       }),
     ).resolves.toBeUndefined()
