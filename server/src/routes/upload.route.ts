@@ -19,10 +19,12 @@ const agentUpload: RequestHandler = (req, res, next) =>
       fields: 0,
     },
   }).single('file')(req, res, (err) => {
-    if (!(err instanceof multer.MulterError)) return next(err)
+    if (!err) return next()
+    // files stay in memory, so every error here comes from the request body:
+    // a limit, or a truncated or malformed form
     return res.status(400).json({
       message:
-        err.code === 'LIMIT_FILE_SIZE'
+        err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE'
           ? 'File is larger than the "size" that was paid for'
           : err.message,
     })

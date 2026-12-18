@@ -106,6 +106,27 @@ describe('POST /upload/agent file size', () => {
     expect(fetched).toEqual([])
   })
 
+  const part =
+    '--BB\r\nContent-Disposition: form-data; name="file"; filename="f.bin"\r\n'
+  it.each([
+    ['truncated', 'multipart/form-data; boundary=BB', `${part}\r\nabc`],
+    [
+      'malformed',
+      'multipart/form-data; boundary=BB',
+      `${part}bad header\r\n\r\n`,
+    ],
+    ['missing a boundary', 'multipart/form-data', 'x'],
+  ])('answers 400 JSON for a form that is %s', async (_, type, body) => {
+    const res = await realFetch(`${base}/upload/agent?size=3&duration=30`, {
+      method: 'POST',
+      headers: { 'content-type': type },
+      body,
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ message: expect.any(String) })
+    expect(fetched).toEqual([])
+  })
+
   it('lets a file of exactly the priced size through to storage', async () => {
     const res = await upload(10, 10)
     // past the size checks: the stubbed database makes it fail with a 500
