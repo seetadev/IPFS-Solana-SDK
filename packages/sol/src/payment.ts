@@ -1,3 +1,9 @@
+import {
+  PaymentNotRecordedError,
+  postConfirmation,
+  reasonOf,
+  sendSignedTransaction,
+} from './confirm'
 import { Signature } from '@solana/kit'
 import {
   PublicKey,
@@ -6,6 +12,7 @@ import {
   TransactionInstruction,
 } from '@solana/web3.js'
 import {
+  ConfirmRenewalParams,
   CreateDepositArgs,
   DepositResult,
   RenewStorageDurationArgs,
@@ -231,6 +238,8 @@ export async function getStorageRenewalCost(
  * });
  *
  * @returns {Promise<UploadResult>} Result of the renewal transaction
+ * @throws {PaymentNotRecordedError} when the payment was sent but may not be
+ *   recorded. Retry with `confirmRenewal`, not with a new renewal.
  */
 export async function renewStorageTxn(
   args: RenewStorageDurationArgs,
@@ -272,34 +281,54 @@ export async function renewStorageTxn(
   transaction.feePayer = payer
 
   const signed = await signTransaction(transaction)
-  const signature = await connection.sendRawTransaction(signed.serialize())
-  const confirmation = await connection.confirmTransaction(
-    signature,
-    'confirmed',
-  )
+  let signature = ''
+  let confirmation: Awaited<ReturnType<typeof connection.confirmTransaction>>
+  try {
+    signature = await sendSignedTransaction(connection, signed)
+    confirmation = await connection.confirmTransaction(signature, 'confirmed')
+  } catch (err) {
+    if (err instanceof PaymentNotRecordedError) signature = err.signature
+    if (!signature) throw err
+    throw renewalNotRecorded(signature, reasonOf(err))
+  }
   if (confirmation.value.err)
     throw new Error(
       `Renewal transaction ${signature} failed: ${JSON.stringify(confirmation.value.err)}`,
     )
 
-  const confirmRenewalTx = await fetch(
-    `${apiEndpoint}/storage/confirm-renewal`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        cid,
-        duration,
-        transactionHash: signature,
-      }),
-    },
-  )
+  return await confirmRenewalTxn({ cid, duration, signature }, apiEndpoint)
+}
 
-  const confirmationData = await confirmRenewalTx.json().catch(() => ({}))
-  // the renewal was paid on-chain; keep the signature so it can be retried
-  if (!confirmRenewalTx.ok)
-    throw new Error(
-      `Renewal ${signature} was paid but the server did not record it: ${confirmationData?.message || confirmRenewalTx.status}`,
+/**
+ * Records a renewal that was already paid. It sends no transaction.
+ *
+ * @param {Object} params
+ * @param {string} params.cid - Content identifier of the renewed data
+ * @param {number} params.duration - Number of days that was paid for
+ * @param {string} params.signature - Signature of the renewal transaction
+ *
+ * @returns {Promise<UploadResult>} Result of the renewal
+ * @throws {PaymentNotRecordedError} when the server still does not record it
+ */
+export async function confirmRenewalTxn(
+  { cid, duration, signature }: ConfirmRenewalParams,
+  apiEndpoint: string,
+): Promise<UploadResult> {
+  let response: Response
+  try {
+    response = await postConfirmation(
+      `${apiEndpoint}/storage/confirm-renewal`,
+      { cid, duration, transactionHash: signature },
+    )
+  } catch (err) {
+    throw renewalNotRecorded(signature, reasonOf(err))
+  }
+
+  const confirmationData = await response.json().catch(() => ({}))
+  if (!response.ok)
+    throw renewalNotRecorded(
+      signature,
+      confirmationData?.message || `HTTP ${response.status}`,
     )
 
   return {
@@ -309,4 +338,11 @@ export async function renewStorageTxn(
     url: confirmationData?.url || '',
     message: 'Storage renewed successfully',
   }
+}
+
+function renewalNotRecorded(signature: string, reason: string) {
+  return new PaymentNotRecordedError(
+    `Renewal ${signature} was sent but is not recorded yet: ${reason}. The payment may already have gone through, so do not pay again: retry with confirmRenewal and this signature.`,
+    signature as Signature,
+  )
 }

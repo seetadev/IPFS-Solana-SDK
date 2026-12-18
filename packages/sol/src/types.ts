@@ -161,6 +161,16 @@ export interface StorageRenewalParams
   duration: number
 }
 
+/** Arguments for recording a renewal that was already paid */
+export interface ConfirmRenewalParams {
+  /** Content identifier of the renewed data */
+  cid: string
+  /** Duration in days that was paid for */
+  duration: number
+  /** Signature of the renewal transaction */
+  signature: string
+}
+
 /** Internal arguments for renewStorageTxn */
 export interface RenewStorageDurationArgs
   extends Pick<CreateDepositArgs, 'payer' | 'signTransaction' | 'connection'> {

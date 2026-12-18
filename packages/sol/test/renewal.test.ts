@@ -1,17 +1,30 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
-import { Connection, Keypair, Transaction } from '@solana/web3.js'
+import {
+  Connection,
+  Keypair,
+  SendTransactionError,
+  Transaction,
+} from '@solana/web3.js'
+import { getBase58Decoder } from '@solana/kit'
+import { Client, Environment, PaymentNotRecordedError } from '../src/index'
 import { renewStorageTxn } from '../src/payment'
 
 const API = 'https://api.test.invalid'
 const CID = 'bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku'
 const SIGNATURE = 'renewal-signature'
+const PROGRAM = Keypair.generate().publicKey.toBase58()
 
 const realFetch = globalThis.fetch
 const realConsoleError = console.error
+const realSetTimeout = globalThis.setTimeout
 const payer = Keypair.generate()
 let confirmRenewalStatus = 200
+/** answers for the confirm calls before confirmRenewalStatus applies */
+let firstConfirms: Array<number | Error> = []
 let calls: string[] = []
+let bodies: unknown[] = []
+let delays: number[] = []
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -22,18 +35,29 @@ function json(body: unknown, status = 200) {
 
 beforeEach(() => {
   calls = []
+  bodies = []
+  delays = []
+  firstConfirms = []
   confirmRenewalStatus = 200
   console.error = () => {}
-  globalThis.fetch = (async (input: string | URL | Request) => {
+  // run the retry delays at once
+  globalThis.setTimeout = ((fn: () => void, ms: number) => {
+    delays.push(ms)
+    return realSetTimeout(fn, 0)
+  }) as typeof setTimeout
+  globalThis.fetch = (async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => {
     const url = String(input)
     calls.push(url)
-    if (url.endsWith('/storage/renew'))
+    if (url.endsWith('/storage/renew') || url.endsWith('/upload/deposit'))
       return json({
         cid: CID,
         message: 'ok',
         instructions: [
           {
-            programId: Keypair.generate().publicKey.toBase58(),
+            programId: PROGRAM,
             keys: [
               {
                 pubkey: payer.publicKey.toBase58(),
@@ -45,20 +69,31 @@ beforeEach(() => {
           },
         ],
       })
-    if (url.endsWith('/storage/confirm-renewal'))
-      return confirmRenewalStatus === 200
+    if (
+      url.endsWith('/storage/confirm-renewal') ||
+      url.endsWith('/upload/confirm')
+    ) {
+      bodies.push(JSON.parse(String(init?.body)))
+      const next = firstConfirms.shift() ?? confirmRenewalStatus
+      if (next instanceof Error) throw next
+      return next === 200
         ? json({ url: 'https://gateway/ipfs/x' })
-        : json({ message: 'Transaction not found' }, confirmRenewalStatus)
+        : json({ message: 'Transaction not found' }, next)
+    }
     throw new Error(`unexpected fetch ${url}`)
   }) as typeof fetch
 })
 
 afterEach(() => {
   globalThis.fetch = realFetch
+  globalThis.setTimeout = realSetTimeout
   console.error = realConsoleError
 })
 
-function fakeConnection(err: unknown = null) {
+function fakeConnection(
+  err: unknown = null,
+  overrides: Partial<Connection> = {},
+) {
   return {
     getLatestBlockhash: async () => ({
       blockhash: Keypair.generate().publicKey.toBase58(),
@@ -66,7 +101,19 @@ function fakeConnection(err: unknown = null) {
     }),
     sendRawTransaction: async () => SIGNATURE,
     confirmTransaction: async () => ({ context: { slot: 1 }, value: { err } }),
+    ...overrides,
   } as unknown as Connection
+}
+
+let signedSignature = ''
+const signTransaction = async (tx: Transaction) => {
+  tx.sign(payer)
+  signedSignature = getBase58Decoder().decode(tx.signature as Uint8Array)
+  return tx
+}
+
+const dropped = async () => {
+  throw new TypeError('fetch failed')
 }
 
 const renew = (connection: Connection) =>
@@ -76,13 +123,23 @@ const renew = (connection: Connection) =>
       duration: 30,
       payer: payer.publicKey,
       connection,
-      signTransaction: async (tx: Transaction) => {
-        tx.sign(payer)
-        return tx
-      },
+      signTransaction,
     },
     API,
   )
+
+/** checks the error and returns it, so a test can retry with its signature */
+async function notRecorded(promise: Promise<unknown>, reason: RegExp) {
+  const err = await promise.then(
+    () => assert.fail('expected a rejection'),
+    (e) => e,
+  )
+  assert.ok(err instanceof PaymentNotRecordedError, String(err))
+  assert.match(err.message, reason)
+  assert.match(err.message, /may already have gone through.*do not pay again/)
+  assert.ok(err.message.includes(err.signature))
+  return err
+}
 
 describe('renewStorageTxn', () => {
   it('succeeds when the transaction lands and the server records it', async () => {
@@ -105,9 +162,89 @@ describe('renewStorageTxn', () => {
 
   it('throws with the signature when the server does not record the renewal', async () => {
     confirmRenewalStatus = 500
-    await assert.rejects(
+    const err = await notRecorded(
       renew(fakeConnection()),
-      /Renewal renewal-signature was paid but the server did not record it: Transaction not found/,
+      /Transaction not found/,
     )
+    assert.equal(err.signature, SIGNATURE)
+    assert.equal(bodies.length, 1, 'a 500 is not retried')
+  })
+
+  it('keeps the signature when confirmTransaction throws', async () => {
+    const err = await notRecorded(
+      renew(fakeConnection(null, { confirmTransaction: dropped })),
+      /fetch failed/,
+    )
+    assert.equal(err.signature, SIGNATURE)
+  })
+
+  it('keeps the signature when the send request loses its answer', async () => {
+    const err = await notRecorded(
+      renew(fakeConnection(null, { sendRawTransaction: dropped })),
+      /fetch failed/,
+    )
+    assert.equal(err.signature, signedSignature)
+  })
+
+  it('does not claim a payment when the node refuses the transaction', async () => {
+    const refused = new SendTransactionError({
+      action: 'simulate',
+      signature: '',
+      transactionMessage: 'insufficient lamports',
+      logs: [],
+    })
+    await assert.rejects(
+      renew(
+        fakeConnection(null, {
+          sendRawTransaction: async () => {
+            throw refused
+          },
+        }),
+      ),
+      (err) => err === refused,
+    )
+  })
+
+  it('retries recording on a network error and on 503', async () => {
+    firstConfirms = [new TypeError('fetch failed'), 503]
+    const result = await renew(fakeConnection())
+    assert.equal(result.success, true)
+    assert.equal(bodies.length, 3)
+    assert.deepEqual(delays, [1000, 2000])
+  })
+
+  it('gives up with the signature after 4 attempts', async () => {
+    firstConfirms = Array(4).fill(new TypeError('fetch failed'))
+    const err = await notRecorded(renew(fakeConnection()), /fetch failed/)
+    assert.equal(err.signature, SIGNATURE)
+    assert.equal(bodies.length, 4)
+
+    confirmRenewalStatus = 503
+    await notRecorded(renew(fakeConnection()), /Transaction not found/)
+    assert.equal(bodies.length, 8)
+  })
+})
+
+describe('Client.confirmRenewal', () => {
+  const client = new Client({ environment: Environment.testnet, endpoint: API })
+  const renewal = { cid: CID, duration: 30, signature: SIGNATURE }
+
+  it('posts only the signature, without a new payment', async () => {
+    const result = await client.confirmRenewal(renewal)
+    assert.equal(result.success, true)
+    assert.equal(result.signature, SIGNATURE)
+    assert.deepEqual(calls, [`${API}/storage/confirm-renewal`])
+    assert.deepEqual(bodies, [
+      { cid: CID, duration: 30, transactionHash: SIGNATURE },
+    ])
+  })
+
+  it('throws with the signature again when it is still not recorded', async () => {
+    confirmRenewalStatus = 400
+    const err = await notRecorded(
+      client.confirmRenewal(renewal),
+      /Transaction not found/,
+    )
+    assert.equal(err.signature, SIGNATURE)
   })
 })

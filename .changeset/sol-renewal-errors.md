@@ -1,5 +1,7 @@
 ---
-"@toju.network/sol": patch
+"@toju.network/sol": minor
 ---
 
-`renewStorageDuration` now throws when the renewal transaction fails on-chain, and when the server does not record a paid renewal (the error includes the transaction signature). It used to return `success: true` in both cases.
+`renewStorageDuration` now throws when the renewal transaction fails on-chain, and when a paid renewal is not recorded by the server. It used to return `success: true` in both cases.
+
+Every failure after the payment is sent now keeps the transaction signature: `renewStorageDuration` throws a `PaymentNotRecordedError` with a `signature` property. The new `client.confirmRenewal({ cid, duration, signature })` records an already paid renewal without a new payment. Recording a payment is retried up to 3 times on network errors and HTTP 503.
