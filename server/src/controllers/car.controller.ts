@@ -21,6 +21,7 @@ import { checkDepositDuration } from '../utils/duration.js'
 import { getExpiryDate } from '../utils/functions.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
+import { publicUpload } from '../utils/public-upload.js'
 import {
   daysPaidFor,
   daysPaidForCar,
@@ -57,7 +58,7 @@ const findRows = (cid: string) =>
 const confirmedBody = (deposit: UploadRow, message: string) => ({
   verified: true,
   message,
-  deposit,
+  deposit: publicUpload(deposit),
   url: gatewayUrl(
     deposit.contentCid,
     deposit.fileType === 'directory'

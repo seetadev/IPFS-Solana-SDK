@@ -205,6 +205,7 @@ const quoted = (over: Row = {}): Row => ({
   fileSize: SIZE,
   fileName: 'a.txt',
   fileType: 'text/plain',
+  userEmail: 'a@example.com',
   transactionHash: null,
   paymentChain: 'sol',
   deletionStatus: 'awaiting_car',
@@ -336,6 +337,7 @@ describe('POST /upload/car', () => {
     const res = await sendCar()
     expect(res.status).toBe(200)
     expect(res.body.url).toBe(`https://gw/${paidCar.cid}/a.txt`)
+    expect(res.body.deposit).not.toHaveProperty('userEmail')
     expect(pinCar).toHaveBeenCalledTimes(1)
     expect(Buffer.from(pinCar.mock.calls[0][0])).toEqual(
       Buffer.from(paidCar.car),
