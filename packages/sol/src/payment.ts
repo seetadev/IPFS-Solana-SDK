@@ -1,8 +1,16 @@
+import {
+  getOnChainError,
+  PaymentNotRecordedError,
+  postConfirmation,
+  reasonOf,
+  sendSignedTransaction,
+} from './confirm'
 import { Signature } from '@solana/kit'
 import { SendTransactionError, Transaction } from '@solana/web3.js'
 import { buildCar } from './car'
 import { toTransactionInstruction } from './instruction'
 import {
+  ConfirmRenewalParams,
   CreateDepositArgs,
   DepositResult,
   RenewStorageDurationArgs,
@@ -30,6 +38,9 @@ export async function createDepositTxn(
   apiEndpoint: string,
 ): Promise<UploadResult> {
   const { file, duration, payer, connection, signTransaction, userEmail } = args
+  // set once the payment may have gone through, so a later failure returns it
+  let sentSignature = ''
+  let cid = ''
   try {
     // pay-first: pin nothing until the deposit is on chain, then send the CAR
     const built = args.payFirst ? await buildCar(file) : undefined
@@ -89,7 +100,7 @@ export async function createDepositTxn(
     let signature: string
 
     try {
-      signature = await connection.sendRawTransaction(signedTx.serialize(), {
+      signature = await sendSignedTransaction(connection, signedTx, {
         skipPreflight: false, // not sure we should be disabling this verification step
         preflightCommitment: 'confirmed',
       })
@@ -113,25 +124,31 @@ export async function createDepositTxn(
         )
       }
 
+      if (err instanceof PaymentNotRecordedError) {
+        sentSignature = err.signature
+        cid = depositRes.cid
+      }
       throw err
     }
-    const confirmation = await connection.confirmTransaction(
-      {
-        signature,
-        blockhash: latestBlockhash.blockhash,
-        lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
-      },
-      'confirmed',
+    sentSignature = signature
+    cid = depositRes.cid
+    const onChainError = await getOnChainError(
+      connection.confirmTransaction(
+        {
+          signature,
+          blockhash: latestBlockhash.blockhash,
+          lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
+        },
+        'confirmed',
+      ),
     )
 
-    if (confirmation.value.err) {
-      console.error(
-        'Failed to confirm this transaction:',
-        confirmation.value.err,
-      )
-      throw new Error(
-        `Transaction failed: ${JSON.stringify(confirmation.value.err)}`,
-      )
+    if (onChainError) {
+      console.error('Failed to confirm this transaction:', onChainError)
+      // failed on chain, so nothing was paid
+      sentSignature = ''
+      cid = ''
+      throw new Error(`Transaction failed: ${JSON.stringify(onChainError)}`)
     }
 
     let confirmRes
@@ -147,22 +164,21 @@ export async function createDepositTxn(
               body: built.car,
             },
           )
-        : await fetch(`${apiEndpoint}/upload/confirm`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              cid: depositRes.cid,
-              transactionHash: signature,
-            }),
+        : await postConfirmation(`${apiEndpoint}/upload/confirm`, {
+            cid: depositRes.cid,
+            transactionHash: signature,
           })
 
       if (!confirmRes.ok) {
         const errorData = await confirmRes.json().catch(() => ({}))
-        throw new Error(
-          errorData.message || 'Failed to confirm upload on server',
-        )
+        // an earlier attempt was confirmed, only its answer was lost
+        const isConfirmed =
+          confirmRes.status === 409 &&
+          errorData.deposit?.transactionHash === signature
+        if (!isConfirmed)
+          throw new Error(
+            errorData.message || 'Failed to confirm upload on server',
+          )
       }
     } catch (err) {
       console.error('Failed to confirm upload:', err)
@@ -188,14 +204,18 @@ export async function createDepositTxn(
       console.error('Error stack:', error.stack)
     }
 
+    const reason =
+      error instanceof Error ? error.message : 'Unknown error occurred'
     return {
-      signature: '' as Signature,
+      signature: sentSignature as Signature,
       success: false,
-      cid: '',
+      cid,
       url: '',
       message: '',
       fileInfo: undefined,
-      error: error instanceof Error ? error.message : 'Unknown error occurred',
+      error: sentSignature
+        ? `${reason}. Payment ${sentSignature} may already have gone through, so do not pay again.`
+        : reason,
     }
   }
 }
@@ -259,6 +279,8 @@ export async function getStorageRenewalCost(
  * });
  *
  * @returns {Promise<UploadResult>} Result of the renewal transaction
+ * @throws {PaymentNotRecordedError} when the payment was sent but may not be
+ *   recorded. Retry with `confirmRenewal`, not with a new renewal.
  */
 export async function renewStorageTxn(
   args: RenewStorageDurationArgs,
@@ -292,24 +314,58 @@ export async function renewStorageTxn(
   transaction.feePayer = payer
 
   const signed = await signTransaction(transaction)
-  const signature = await connection.sendRawTransaction(signed.serialize())
-  await connection.confirmTransaction(signature, 'confirmed')
+  let signature = ''
+  let onChainError: unknown
+  try {
+    signature = await sendSignedTransaction(connection, signed)
+    onChainError = await getOnChainError(
+      connection.confirmTransaction(signature, 'confirmed'),
+    )
+  } catch (err) {
+    if (err instanceof PaymentNotRecordedError) signature = err.signature
+    if (!signature) throw err
+    throw renewalNotRecorded(signature, reasonOf(err))
+  }
+  if (onChainError)
+    throw new Error(
+      `Renewal transaction ${signature} failed: ${JSON.stringify(onChainError)}`,
+    )
 
-  const confirmRenewalTx = await fetch(
-    `${apiEndpoint}/storage/confirm-renewal`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        cid,
-        duration,
-        transactionHash: signature,
-      }),
-    },
-  )
+  return await confirmRenewalTxn({ cid, duration, signature }, apiEndpoint)
+}
 
-  if (!confirmRenewalTx.ok) console.error('Failed to confirm renewal')
-  const confirmationData = await confirmRenewalTx.json().catch(() => ({}))
+/**
+ * Records a renewal that was already paid. It sends no transaction.
+ *
+ * @param {Object} params
+ * @param {string} params.cid - Content identifier of the renewed data
+ * @param {number} params.duration - Number of days that was paid for
+ * @param {string} params.signature - Signature of the renewal transaction
+ *
+ * @returns {Promise<UploadResult>} Result of the renewal
+ * @throws {PaymentNotRecordedError} when the server still does not record it
+ */
+export async function confirmRenewalTxn(
+  { cid, duration, signature }: ConfirmRenewalParams,
+  apiEndpoint: string,
+): Promise<UploadResult> {
+  let response: Response
+  try {
+    response = await postConfirmation(
+      `${apiEndpoint}/storage/confirm-renewal`,
+      { cid, duration, transactionHash: signature },
+    )
+  } catch (err) {
+    throw renewalNotRecorded(signature, reasonOf(err))
+  }
+
+  const confirmationData = await response.json().catch(() => ({}))
+  // 409: an earlier attempt already recorded this signature
+  if (!response.ok && response.status !== 409)
+    throw renewalNotRecorded(
+      signature,
+      confirmationData?.message || `HTTP ${response.status}`,
+    )
 
   return {
     success: true,
@@ -318,4 +374,11 @@ export async function renewStorageTxn(
     url: confirmationData?.url || '',
     message: 'Storage renewed successfully',
   }
+}
+
+function renewalNotRecorded(signature: string, reason: string) {
+  return new PaymentNotRecordedError(
+    `Renewal ${signature} was sent but is not recorded yet: ${reason}. The payment may already have gone through, so do not pay again: retry with confirmRenewal and this signature.`,
+    signature as Signature,
+  )
 }

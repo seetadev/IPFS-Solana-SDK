@@ -8,11 +8,13 @@ import {
 } from './constants'
 import { responseError } from './errors'
 import {
+  confirmRenewalTxn,
   createDepositTxn,
   getStorageRenewalCost,
   renewStorageTxn,
 } from './payment'
 import {
+  ConfirmRenewalParams,
   CreateDepositArgs,
   StorageRenewalCost,
   StorageRenewalParams,
@@ -279,6 +281,8 @@ export class Client {
    * });
    *
    * @returns {Promise<UploadResult>} Result of the renewal transaction
+   * @throws {PaymentNotRecordedError} when the payment was sent but may not be
+   *   recorded. Retry with {@link Client.confirmRenewal}, not a new renewal.
    */
   async renewStorageDuration({
     cid,
@@ -304,6 +308,22 @@ export class Client {
       },
       this.apiEndpoint,
     )
+  }
+
+  /**
+   * Records a renewal that was already paid, without a new payment. Use it when
+   * `renewStorageDuration` throws a `PaymentNotRecordedError`.
+   *
+   * @example
+   * try {
+   *   await client.renewStorageDuration({ cid, duration, payer, signTransaction })
+   * } catch (err) {
+   *   if (!(err instanceof PaymentNotRecordedError)) throw err
+   *   await client.confirmRenewal({ cid, duration, signature: err.signature })
+   * }
+   */
+  async confirmRenewal(params: ConfirmRenewalParams): Promise<UploadResult> {
+    return await confirmRenewalTxn(params, this.apiEndpoint)
   }
 
   /**

@@ -1,4 +1,5 @@
 export * from './client'
+export { PaymentNotRecordedError } from './confirm'
 export * from './hooks'
 export * from './payment'
 export * from './types'
