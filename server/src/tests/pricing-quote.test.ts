@@ -153,14 +153,14 @@ describe('getQuoteForFileUpload on the agent chains', () => {
 })
 
 describe('getQuoteForFileUpload on the deposit chains', () => {
-  it('fil: USD with the minimum duration applied', async () => {
+  it('fil: USD for the requested duration', async () => {
     const quote = await getQuoteForFileUpload({
       sizeInBytes: 10_000,
-      durationInUnits: 3,
+      durationInUnits: 30,
       chain: 'fil',
     })
-    expect(quote.effectiveDuration).toBe(MIN_DAYS)
-    expect(quote.totalCost).toBe(getAmountInUSD(10_000, RATE, MIN_DAYS))
+    expect(quote.effectiveDuration).toBe(30)
+    expect(quote.totalCost).toBe(getAmountInUSD(10_000, RATE, 30))
   })
 
   it('sol: lamports with the minimum duration applied', async () => {
@@ -201,6 +201,9 @@ describe('GET /pricing/quote', () => {
     [{ size: '1000' }, 'duration'],
     [{ size: '0', duration: '30' }, 'size'],
     [{ duration: '30' }, 'size'],
+    [{ size: '10abc', duration: '30' }, 'size'],
+    [{ size: '1.5', duration: '30' }, 'size'],
+    [{ size: '1000', duration: '30.5' }, 'duration'],
   ])('returns 400 for an agent quote with a bad %o', async (query, field) => {
     for (const chain of ['base', 'solana']) {
       const res = await callQuote({ ...query, chain })
@@ -208,6 +211,17 @@ describe('GET /pricing/quote', () => {
       expect(res.body).toMatchObject({
         message: expect.stringContaining(`"${field}"`),
       })
+    }
+  })
+
+  it.each([
+    ['3', 'Minimum storage duration is 7 days'],
+    ['3000000', 'Maximum storage duration is 3650 days'],
+  ])('returns 400 for an agent quote of %s days, like the upload route', async (duration, message) => {
+    for (const chain of ['base', 'solana']) {
+      const res = await callQuote({ size: '1000', duration, chain })
+      expect(res.statusCode).toBe(400)
+      expect(res.body).toEqual({ quoteObject: null, success: false, message })
     }
   })
 

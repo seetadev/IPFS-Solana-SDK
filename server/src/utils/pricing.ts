@@ -42,8 +42,8 @@ export const getQuoteForFileUpload = async ({
 
   const { MINIMUM_DURATION_UNIT, RATE_PER_BYTE_PER_UNIT } = data[0]
 
-  // the x402 agent route charges for the duration as sent, with no minimum,
-  // rounded to whole micro-USDC (toFixed(6)), so its quote does the same
+  // the x402 agent route charges for the duration as sent (it rejects one under
+  // the minimum), rounded to whole micro-USDC, so its quote does the same
   if (chain === 'base' || chain === 'solana')
     return {
       effectiveDuration: durationInUnits,

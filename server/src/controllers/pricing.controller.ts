@@ -1,8 +1,13 @@
 import { Request, Response } from 'express'
+import { parseAgentQuery } from '../middlewares/agent-query.middleware.js'
 import { getSolPrice } from '../services/price/sol-price.service.js'
 import { QuoteOutput } from '../types.js'
 import { logger } from '../utils/logger.js'
-import { getQuoteForFileUpload, parseQuoteChain } from '../utils/pricing.js'
+import {
+  getPricingConfig,
+  getQuoteForFileUpload,
+  parseQuoteChain,
+} from '../utils/pricing.js'
 
 /**
  * Function to get Quote For File Upload
@@ -22,21 +27,16 @@ export const GetQuoteForFileUpload = async (req: Request, res: Response) => {
         message: 'chain must be one of: sol, fil, base, solana',
       })
 
-    // the agent chains are priced without the deposit minimum, so a bad size
-    // or duration would otherwise come back as a 0 or NaN price; reject it
-    // the same way POST /upload/agent does
+    // an agent quote takes exactly what POST /upload/agent takes, so it never
+    // prices a request the route would reject
     if (chain === 'base' || chain === 'solana') {
-      if (Number.isNaN(size) || size <= 0)
+      const { minDurationDays } = await getPricingConfig()
+      const parsed = parseAgentQuery(req.query, minDurationDays)
+      if ('message' in parsed)
         return res.status(400).json({
           quoteObject: null,
           success: false,
-          message: '"size" must be a positive number of bytes',
-        })
-      if (Number.isNaN(duration) || duration <= 0)
-        return res.status(400).json({
-          quoteObject: null,
-          success: false,
-          message: '"duration" must be a positive number of days',
+          message: parsed.message,
         })
     }
 
