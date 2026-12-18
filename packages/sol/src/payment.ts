@@ -10,6 +10,7 @@ import {
   StorageRenewalResult,
   UploadResult,
 } from './types'
+import { responseError } from './errors'
 
 /**
  * Calls the deposit API for on-chain storage and returns a Transaction
@@ -64,7 +65,11 @@ export async function createDepositTxn(
         body: formData,
       })
     }
-    if (!depositReq.ok) throw new Error('Failed to get deposit instructions')
+    if (!depositReq.ok)
+      throw await responseError(
+        depositReq,
+        'Failed to get deposit instructions',
+      )
 
     const depositRes: DepositResult = await depositReq.json()
     if (!depositRes.instructions || !depositRes.instructions.length)
