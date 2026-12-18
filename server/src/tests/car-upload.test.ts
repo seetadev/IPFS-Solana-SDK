@@ -425,6 +425,15 @@ describe('POST /upload/car', () => {
     expect(pinCar).toHaveBeenCalledTimes(1)
   })
 
+  it('holds a limited number of bytes at once, and frees them', async () => {
+    const big = new Uint8Array(89 * 1024 * 1024)
+    getTransaction.mockResolvedValue(deposit(A, 7, 1e12))
+    const statuses = await Promise.all([sendCar(big), sendCar(big)])
+    expect(statuses.map(({ status }) => status).sort()).toEqual([400, 503])
+    expect((await sendCar(big)).status).toBe(400)
+    expect((await sendCar()).status).toBe(200)
+  })
+
   it('can be repeated after Pinata refuses the CAR', async () => {
     pinCar.mockRejectedValueOnce(new Error('paid plan required'))
     expect((await sendCar()).status).toBe(502)

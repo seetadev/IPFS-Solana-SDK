@@ -35,10 +35,10 @@ import { activateUpload } from './upload.controller.js'
 
 type UploadRow = typeof uploads.$inferSelect
 
-// ponytail: CARs are held in memory, so few at a time; spool them to disk if
-// uploads start to queue
-const MAX_CARS_AT_ONCE = 2
-let carsInMemory = 0
+// Receiving a CAR takes about twice its size in memory.
+// ponytail: one budget for all CARs; spool them to disk if uploads start to queue
+const MAX_BYTES_IN_MEMORY = 128 * 1024 * 1024
+let bytesInMemory = 0
 
 /** The SOL uploads of a CID, one per wallet, oldest first. */
 const findRows = (cid: string) =>
@@ -254,10 +254,10 @@ async function receiveCar(
       status: 402,
       message: `Deposit could not be verified on chain: ${paid.amount} lamports do not cover ${length} bytes`,
     }
-  if (carsInMemory >= MAX_CARS_AT_ONCE)
+  if (bytesInMemory + length > MAX_BYTES_IN_MEMORY)
     return { status: 503, message: 'Too many uploads right now, try again' }
 
-  carsInMemory++
+  bytesInMemory += length
   try {
     const car = await readCar(req, res, length).catch(
       (err: Error & { status?: number }) => ({
@@ -286,7 +286,7 @@ async function receiveCar(
         }
       }
   } finally {
-    carsInMemory--
+    bytesInMemory -= length
   }
 
   // the size and days are settled, so a later attempt does not depend on the

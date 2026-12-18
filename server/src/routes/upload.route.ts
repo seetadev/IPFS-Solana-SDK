@@ -65,7 +65,7 @@ uploadsRouter.get('/history', uploadsController.getUploadHistory)
 uploadsRouter.post('/confirm', uploadsController.confirmUpload)
 uploadsRouter.post('/quote', carController.quoteCar)
 // no uploadLimiter: it would lock out a payer who has to retry. The handler
-// reads a body only for an upload that is paid for, and few at a time.
+// reads a body only for an upload that is paid for, within a memory budget.
 uploadsRouter.post('/car', carController.uploadCar)
 uploadsRouter.post('/fil/verify-payment', uploadsController.verifyUsdFcPayment)
 
