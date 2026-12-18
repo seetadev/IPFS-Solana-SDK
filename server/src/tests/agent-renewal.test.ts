@@ -41,6 +41,8 @@ it.each([
 ])('refuses %s of an agent upload', async (_, handler) => {
   const upload = {
     contentCid: 'bafy',
+    depositKey: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM',
+    transactionHash: 'settled',
     fileSize: 1000,
     expiresAt: '2030-01-01',
     deletionStatus: 'active',
@@ -51,7 +53,10 @@ it.each([
   }
   ;(db as unknown as { select: unknown }).select = () => ({
     from: () => ({
-      where: () => ({ limit: async () => [upload] }),
+      where: () => ({
+        limit: async () => [upload],
+        orderBy: async () => [upload], // the lookup once #276 is merged
+      }),
       limit: async () => [upload],
     }),
   })
