@@ -3,6 +3,7 @@ import { PublicKey } from '@solana/web3.js'
 import { eq } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
+import { publicUpload } from '../utils/public-upload.js'
 import { configTable, uploads } from '../db/schema.js'
 import { getUserHistory, saveTransaction } from '../db/uploads.js'
 import {
@@ -602,7 +603,7 @@ export const confirmUpload = async (req: Request, res: Response) => {
     if (existing[0].transactionHash)
       return res.status(409).json({
         message: 'This upload has already been confirmed',
-        deposit: existing[0],
+        deposit: publicUpload(existing[0]),
       })
 
     const [confirmedUpload] = await db
@@ -630,7 +631,7 @@ export const confirmUpload = async (req: Request, res: Response) => {
     return res.status(200).json({
       verified: true,
       message: 'Upload confirmed successfully',
-      deposit: confirmedUpload,
+      deposit: publicUpload(confirmedUpload),
       url,
     })
   } catch (err) {
@@ -683,7 +684,7 @@ export const verifyUsdFcPayment = async (req: Request, res: Response) => {
     if (existing[0].transactionHash)
       return res.status(409).json({
         message: 'This upload has already been confirmed',
-        deposit: existing[0],
+        deposit: publicUpload(existing[0]),
       })
 
     const config = await db.select().from(configTable)
@@ -722,7 +723,7 @@ export const verifyUsdFcPayment = async (req: Request, res: Response) => {
     return res.status(200).json({
       verified: true,
       message: 'USDFC payment verified and upload confirmed successfully',
-      deposit: confirmedUpload,
+      deposit: publicUpload(confirmedUpload),
     })
   } catch (error) {
     Sentry.captureException(error)
