@@ -238,6 +238,8 @@ export const confirmStorageRenewal = async (req: Request, res: Response) => {
         transactionType: 'renewal',
         amountInLamports: paid.amount,
         durationDays: paid.days,
+        paymentChain: 'sol',
+        paymentToken: 'SOL',
       },
       {
         // relative, so renewals confirmed at the same time both count
@@ -426,6 +428,8 @@ export const confirmRenewalUsdFC = async (req: Request, res: Response) => {
       transactionType: 'renewal',
       amountInLamports: Number(expectedAmount),
       durationDays: days,
+      paymentChain: 'fil',
+      paymentToken: 'USDFC',
     })
 
     return res.status(200).json({

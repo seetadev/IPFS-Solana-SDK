@@ -12,7 +12,7 @@ import {
 } from 'drizzle-orm'
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import { gatewayUrl } from '../services/storage/pinata.service.js'
-import { PaginationContext } from '../types.js'
+import { PaginationContext, PaymentChain } from '../types.js'
 import { getNewStorageExpirationDate } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
 import { db } from './db.js'
@@ -25,6 +25,8 @@ type TransactionData = {
   transactionType: 'initial_deposit' | 'renewal'
   amountInLamports: number
   durationDays: number
+  paymentChain: PaymentChain
+  paymentToken: 'SOL' | 'USDFC'
 }
 
 /**
@@ -356,6 +358,8 @@ export const saveTransaction = async (data: TransactionData) => {
         transactionType: data.transactionType,
         amountInLamports: data.amountInLamports,
         durationDays: data.durationDays,
+        paymentChain: data.paymentChain,
+        paymentToken: data.paymentToken,
       })
       .returning()
 
