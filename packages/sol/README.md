@@ -80,7 +80,7 @@ const client = useUpload(Environment.mainnet, 'https://api.toju.network', 'https
 | `devnet` | not supported | not supported |
 | `local` | `http://127.0.0.1:8899` (local validator) | `http://localhost:5040` |
 
-The API comes from `endpoint` if you pass it, otherwise from `environment`. A custom `rpcUrl` changes only the RPC, not the API. The toju program is deployed on mainnet and testnet only, and staging runs on Solana testnet, so `new Client({ environment: Environment.devnet })` throws `devnet is not supported, use Environment.testnet`. Use `testnet` for development. Passing `endpoint` (an API you run against your own devnet deployment) skips the check.
+The API is picked in this order: `endpoint` if you pass it; the cluster named in `rpcUrl` (`mainnet`, `testnet`, `devnet` or a local host in the URL), because that is where your transactions go; `environment`. If `rpcUrl` and `environment` name different clusters, the SDK logs a warning. The toju program is deployed on mainnet and testnet only, and staging runs on Solana testnet, so `new Client({ environment: Environment.devnet })` throws `devnet is not supported, use Environment.testnet`. Use `testnet` for development. Passing `endpoint` (an API you run against your own devnet deployment) skips the check.
 
 ## Estimate cost
 
