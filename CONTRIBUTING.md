@@ -108,6 +108,10 @@ pnpm db:migrate
 pnpm db:seed
 ```
 
+`pnpm start` runs the migrations against production before it starts the server. To see how a live database compares with `src/db/schema.ts` first, who owns its tables and which migrations it has recorded, run `DATABASE_URL="..." pnpm db:check`. It runs in a read-only transaction and exits 1 if there is anything to report.
+
+The migration tests need a Postgres superuser URL and are skipped without one: `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres pnpm test`.
+
 ### Environment Variables
 
 ```bash
