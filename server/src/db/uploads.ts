@@ -1,6 +1,18 @@
-import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm'
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import { gatewayUrl } from '../services/storage/pinata.service.js'
-import { PaginationContext } from '../types.js'
+import { PaginationContext, PaymentChain } from '../types.js'
 import { getNewStorageExpirationDate } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
 import { db } from './db.js'
@@ -13,6 +25,8 @@ type TransactionData = {
   transactionType: 'initial_deposit' | 'renewal'
   amountInLamports: number
   durationDays: number
+  paymentChain: PaymentChain
+  paymentToken: 'SOL' | 'USDFC'
 }
 
 /**
@@ -312,6 +326,25 @@ export const getAbandonedPendingUploads = async (
 }
 
 /**
+ * True when an upload other than `exceptId` still needs the CID pinned. Pending
+ * ones count: they may be paid for but not confirmed yet.
+ */
+export const isCidInUse = async (cid: string, exceptId: number) => {
+  const others = await db
+    .select({ id: uploads.id })
+    .from(uploads)
+    .where(
+      and(
+        eq(uploads.contentCid, cid),
+        ne(uploads.id, exceptId),
+        ne(uploads.deletionStatus, 'deleted'),
+      ),
+    )
+    .limit(1)
+  return others.length > 0
+}
+
+/**
  * Save a transaction for an upload
  */
 export const saveTransaction = async (data: TransactionData) => {
@@ -325,6 +358,8 @@ export const saveTransaction = async (data: TransactionData) => {
         transactionType: data.transactionType,
         amountInLamports: data.amountInLamports,
         durationDays: data.durationDays,
+        paymentChain: data.paymentChain,
+        paymentToken: data.paymentToken,
       })
       .returning()
 
@@ -335,6 +370,36 @@ export const saveTransaction = async (data: TransactionData) => {
     })
     return null
   }
+}
+
+/**
+ * Records a payment and applies it to its upload in one statement, so neither
+ * happens without the other. The unique transaction hash makes a payment count
+ * once, however often or concurrently it is confirmed.
+ *
+ * @returns the updated upload, or null when the hash was already recorded
+ */
+export const creditPayment = async (
+  payment: TransactionData,
+  set: PgUpdateSetSource<typeof uploads>,
+) => {
+  const recorded = db
+    .$with('recorded')
+    .as(
+      db
+        .insert(transaction)
+        .values(payment)
+        .onConflictDoNothing({ target: transaction.transactionHash })
+        .returning({ depositId: transaction.depositId }),
+    )
+  const [upload] = await db
+    .with(recorded)
+    .update(uploads)
+    .set(set)
+    .where(inArray(uploads.id, db.select().from(recorded)))
+    .returning()
+
+  return upload ?? null
 }
 
 /**
