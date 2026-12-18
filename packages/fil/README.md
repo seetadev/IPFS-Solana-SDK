@@ -77,16 +77,18 @@ const UploadComponent = () => {
 ```ts
 import { Client, Environment } from '@toju.network/fil';
 
-const client = new Client({ environment: Environment.calibration }); // Filecoin Calibration (testnet)
-const client = new Client({ environment: Environment.mainnet });     // Filecoin Mainnet
+const calibration = new Client({ environment: Environment.calibration }); // Filecoin Calibration (testnet)
+const mainnet = new Client({ environment: Environment.mainnet });         // Filecoin Mainnet
 ```
 
 You can also pass a custom RPC URL and API endpoint. `useUpload` is a plain factory (not a React hook) that takes `environment`, `rpcUrl` and an optional `endpoint`, in that order:
 
 ```ts
+import { Client, Environment, useUpload } from '@toju.network/fil';
+
 const client = useUpload(Environment.mainnet, 'https://your-rpc.com', 'https://api.toju.network');
 // same as
-const client = new Client({
+const sameClient = new Client({
   environment: Environment.mainnet,
   rpcUrl: 'https://your-rpc.com',
   endpoint: 'https://api.toju.network',

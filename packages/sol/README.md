@@ -76,6 +76,8 @@ const mainnet = useUpload(Environment.mainnet); // Solana Mainnet
 You can also pass a custom API endpoint and RPC URL (arguments: `environment`, `endpoint`, `rpcUrl`):
 
 ```ts
+import { useUpload, Environment } from '@toju.network/sol';
+
 const client = useUpload(Environment.mainnet, 'https://api.toju.network', 'https://your-rpc.com');
 ```
 

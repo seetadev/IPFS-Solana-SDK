@@ -107,10 +107,14 @@ Pick the network with the first argument:
 <CodeGroup>
 
 ```typescript Testnet
+import { useUpload, Environment } from '@toju.network/sol';
+
 const client = useUpload(Environment.testnet);
 ```
 
 ```typescript Mainnet
+import { useUpload, Environment } from '@toju.network/sol';
+
 const client = useUpload(Environment.mainnet);
 ```
 
@@ -211,6 +215,8 @@ import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 const client = useUpload(Environment.testnet);
 const { publicKey } = useWallet();
 const { connection } = useConnection();
+
+if (!publicKey) return;
 
 // Get cost estimate (duration in seconds)
 const estimate = await client.estimateStorageCost(files, 30 * 86400);

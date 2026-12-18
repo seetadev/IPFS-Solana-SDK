@@ -89,7 +89,7 @@ const result = await client.renewStorageDuration({
   Async function to sign the renewal transaction
 
   ```typescript
-  async (tx: Transaction) => Promise<Transaction>
+  (tx: Transaction) => Promise<Transaction>
   ```
 </ParamField>
 
@@ -377,6 +377,8 @@ Common errors and solutions:
     **Solution:** Renew again only if the error is not a `PaymentNotRecordedError`. That one means the payment may have gone through, so a second renewal could charge the user twice
     
     ```typescript
+    import { PaymentNotRecordedError } from '@toju.network/sol';
+
     try {
       const result = await client.renewStorageDuration({...});
     } catch (error) {
@@ -397,6 +399,8 @@ Common errors and solutions:
 Renew multiple files in sequence:
 
 ```typescript
+import { PaymentNotRecordedError } from '@toju.network/sol';
+
 async function renewMultipleFiles(cids: string[], days: number) {
   const results: { cid: string; success: boolean; signature?: string; error?: unknown }[] = [];
 
