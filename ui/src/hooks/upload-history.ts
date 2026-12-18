@@ -15,6 +15,7 @@ const TOKEN_DECIMALS: Record<UploadedFile['token'], number> = {
   SOL: 9,
   USDFC: 18,
   USDC: 6,
+  USD: 2, // paid by card
 }
 
 export function useUploadHistory() {

@@ -29,7 +29,7 @@ export interface UploadedFile {
   duration: number
   cost: number
   /** token `cost` is in */
-  token: 'SOL' | 'USDFC' | 'USDC'
+  token: 'SOL' | 'USDFC' | 'USDC' | 'USD'
   status: 'active' | 'expired' | 'pending'
 }
 

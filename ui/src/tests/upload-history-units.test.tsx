@@ -55,3 +55,10 @@ it('reads USDFC amounts with 18 decimals', async () => {
   expect(files[0]).toMatchObject({ cost: 0.003, token: 'USDFC' })
   expect(stats.totalSpent).toBe(0.003)
 })
+
+it('reads card payments in cents', async () => {
+  const { files } = await load('sol', [
+    { id: 4, depositAmount: 50, paymentToken: 'USD' },
+  ])
+  expect(files[0]).toMatchObject({ cost: 0.5, token: 'USD' })
+})
