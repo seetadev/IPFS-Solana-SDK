@@ -1,13 +1,8 @@
 import * as Sentry from '@sentry/node'
-import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
-import { configTable, uploads } from '../db/schema.js'
-import {
-  creditPayment,
-  renewStorageDuration,
-  saveTransaction,
-} from '../db/uploads.js'
+import { configTable } from '../db/schema.js'
+import { creditPayment, extendBy, getConfirmedUploads } from '../db/uploads.js'
 import {
   getUsdfcContractAddress,
   verifyErc20Transfer,
@@ -18,10 +13,12 @@ import {
   getAmountInLamportsFromUSD,
   getAmountInSOL,
   getAmountInUSD,
+  getDaysForUSD,
   getNewStorageExpirationDate,
   ONE_BILLION_LAMPORTS,
 } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
+import { isPaidBy } from '../utils/paid-by.js'
 import { getPricingConfig } from '../utils/pricing.js'
 import {
   coversQuote,
@@ -42,24 +39,23 @@ export const getStorageRenewalCost = async (req: Request, res: Response) => {
       })
     }
 
-    const deposits = await db
-      .select()
-      .from(uploads)
-      .where(eq(uploads.contentCid, cid as string))
-      .limit(1)
+    const deposits = await getConfirmedUploads(cid as string)
 
-    if (!deposits || deposits.length === 0) {
+    if (deposits.length === 0) {
       return res.status(404).json({
         message: "There's no upload for this CID",
       })
     }
 
-    const deposit = deposits[0]
+    const chain = (req.query.chain as string) || 'sol'
+    // the size, so the price, is the same for every upload of the CID
+    const deposit =
+      deposits.find((row) => (row.paymentChain ?? 'sol') === chain) ??
+      deposits[0]
     const fileSizeInBytes = deposit.fileSize || 0
     const days = parseInt(duration as string, 10)
 
     const { ratePerBytePerDay } = await getPricingConfig()
-    const chain = (req.query.chain as string) || 'sol'
 
     const newExpirationDate = getNewStorageExpirationDate(
       String(deposit.expiresAt),
@@ -129,18 +125,16 @@ export const renewStorage = async (req: Request, res: Response) => {
       })
     }
 
-    const deposits = await db
-      .select()
-      .from(uploads)
-      .where(eq(uploads.contentCid, cid))
-      .limit(1)
-    if (!deposits || deposits.length === 0) {
+    // the program only extends the deposit account of the wallet that signs
+    const deposit = (await getConfirmedUploads(cid)).find((row) =>
+      isPaidBy(row, 'sol', publicKey),
+    )
+    if (!deposit) {
       return res.status(404).json({
-        message: 'Upload not available',
+        message: 'This wallet has no paid upload for this CID',
       })
     }
 
-    const deposit = deposits[0]
     if (deposit.deletionStatus === 'deleted') {
       return res.status(400).json({
         message:
@@ -208,13 +202,9 @@ export const confirmStorageRenewal = async (req: Request, res: Response) => {
         message: 'CID and transactionHash are required',
       })
 
-    const rows = await db
-      .select()
-      .from(uploads)
-      .where(
-        and(eq(uploads.contentCid, cid), isNotNull(uploads.transactionHash)),
-      )
-      .orderBy(uploads.id)
+    const rows = (await getConfirmedUploads(cid)).filter(
+      (row) => (row.paymentChain ?? 'sol') === 'sol',
+    )
     if (rows.length === 0)
       return res.status(404).json({
         message: 'Upload not available',
@@ -238,13 +228,11 @@ export const confirmStorageRenewal = async (req: Request, res: Response) => {
         transactionType: 'renewal',
         amountInLamports: paid.amount,
         durationDays: paid.days,
+        paymentChain: 'sol',
+        paymentToken: 'SOL',
       },
       {
-        // relative, so renewals confirmed at the same time both count
-        durationDays: sql`${uploads.durationDays} + ${paid.days}::int`,
-        expiresAt: sql`greatest(${uploads.expiresAt}, (now() at time zone 'utc')::date) + ${paid.days}::int`,
-        deletionStatus: 'active',
-        warningSentAt: null,
+        ...extendBy(paid.days),
         depositKey: paid.wallet,
       },
     )
@@ -279,6 +267,16 @@ export const confirmStorageRenewal = async (req: Request, res: Response) => {
 }
 
 /**
+ * The upload a USDFC renewal extends: only the payer's own. A transfer does not
+ * say what it is for, so otherwise anyone could spend somebody else's transfer
+ * on their own upload.
+ */
+const findUsdfcUpload = async (cid: string, userAddress: string) =>
+  (await getConfirmedUploads(cid)).find((row) =>
+    isPaidBy(row, 'fil', userAddress),
+  )
+
+/**
  * Initiate USDFC payment for storage renewal.
  * Returns payment details so the client can send the ERC-20 transfer.
  */
@@ -291,18 +289,12 @@ export const renewStorageUsdFC = async (req: Request, res: Response) => {
         message: 'The duration, CID, and userAddress are required',
       })
 
-    const deposits = await db
-      .select()
-      .from(uploads)
-      .where(eq(uploads.contentCid, cid))
-      .limit(1)
-
-    if (!deposits || deposits.length === 0)
+    const deposit = await findUsdfcUpload(cid, userAddress)
+    if (!deposit)
       return res.status(404).json({
-        message: 'Upload not available',
+        message: 'This address has no upload paid in USDFC for this CID',
       })
 
-    const deposit = deposits[0]
     if (deposit.deletionStatus === 'deleted') {
       return res.status(400).json({
         message:
@@ -365,20 +357,17 @@ export const renewStorageUsdFC = async (req: Request, res: Response) => {
  */
 export const confirmRenewalUsdFC = async (req: Request, res: Response) => {
   try {
-    const { cid, transactionHash, duration, userAddress } = req.body
+    const { cid, userAddress } = req.body
+    // EVM hashes are case-insensitive, and one payment must count once
+    const transactionHash = req.body.transactionHash?.toLowerCase()
 
-    if (!cid || !transactionHash || !duration || !userAddress)
+    if (!cid || !transactionHash || !userAddress)
       return res.status(400).json({
-        message: 'CID, transactionHash, duration, and userAddress are required',
+        message: 'CID, transactionHash, and userAddress are required',
       })
 
-    const deposits = await db
-      .select()
-      .from(uploads)
-      .where(eq(uploads.contentCid, cid))
-      .limit(1)
-
-    if (!deposits || deposits.length === 0) {
+    const deposit = await findUsdfcUpload(cid, userAddress)
+    if (!deposit) {
       return res.status(404).json({
         message: 'Upload not found',
       })
@@ -388,45 +377,49 @@ export const confirmRenewalUsdFC = async (req: Request, res: Response) => {
     if (!config[0].filecoinWallet)
       throw new Error('Filecoin wallet not configured')
 
-    const days = parseInt(duration, 10)
-    const { ratePerBytePerDay } = await getPricingConfig()
-    const costUSD = getAmountInUSD(
-      Number(deposits[0].fileSize),
-      ratePerBytePerDay,
-      days,
-    )
-    const expectedAmount = BigInt(Math.ceil(costUSD * 1e18))
-
-    const { verified } = await verifyErc20Transfer({
+    const { transfers } = await verifyErc20Transfer({
       transactionHash,
-      from: userAddress,
       to: config[0].filecoinWallet,
       contractAddress: getUsdfcContractAddress(),
-      expectedAmount,
     })
+    const amount = Number(
+      transfers.find(({ from }) => from === String(userAddress).toLowerCase())
+        ?.amount ?? 0n,
+    )
 
-    if (!verified)
+    // the days come from the amount, not the request: anyone can send this
+    // request with the owner's transaction hash, and it counts only once
+    const { ratePerBytePerDay } = await getPricingConfig()
+    const days = getDaysForUSD(
+      Number(deposit.fileSize),
+      ratePerBytePerDay,
+      amount / 1e18,
+    )
+
+    if (days === 0)
       return res.status(400).json({
         message:
           'USDFC renewal payment verification failed. Transaction may not exist, may have failed, or the amount/recipient does not match.',
       })
 
-    const updated = await renewStorageDuration(cid, days)
+    const updated = await creditPayment(
+      {
+        depositId: deposit.id,
+        contentCid: cid,
+        transactionHash,
+        transactionType: 'renewal',
+        amountInLamports: amount,
+        durationDays: days,
+        paymentChain: 'fil',
+        paymentToken: 'USDFC',
+      },
+      extendBy(days),
+    )
 
-    if (!updated) {
-      return res.status(404).json({
-        message: 'Failed to update storage duration',
+    if (!updated)
+      return res.status(409).json({
+        message: 'This transaction has already been recorded',
       })
-    }
-
-    await saveTransaction({
-      depositId: updated.id,
-      contentCid: cid,
-      transactionHash,
-      transactionType: 'renewal',
-      amountInLamports: Number(expectedAmount),
-      durationDays: days,
-    })
 
     return res.status(200).json({
       verified: true,

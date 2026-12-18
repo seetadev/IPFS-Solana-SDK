@@ -32,11 +32,14 @@ it('records the payment and updates the upload in one statement, once per hash',
         transactionType: 'renewal',
         amountInLamports: 1000,
         durationDays: 30,
+        paymentChain: 'fil',
+        paymentToken: 'USDFC',
       },
       { deletionStatus: 'active' },
     ),
   ).resolves.toBeNull()
   expect(sent).toHaveLength(1)
+  expect(sent[0].params).toEqual(expect.arrayContaining(['fil', 'USDFC']))
   expect(sent[0].query).toMatch(
     /^with "recorded" as \(insert into "transaction" .* on conflict \("transaction_hash"\) do nothing returning "deposit_id"\) update "uploads" set .* where "uploads"."id" in \(select "deposit_id" from "recorded"\)/,
   )

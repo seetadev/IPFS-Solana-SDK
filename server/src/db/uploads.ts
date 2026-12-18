@@ -3,6 +3,7 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -13,7 +14,6 @@ import {
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import { gatewayUrl } from '../services/storage/pinata.service.js'
 import { PaginationContext } from '../types.js'
-import { getNewStorageExpirationDate } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
 import { db } from './db.js'
 import { transaction, uploads } from './schema.js'
@@ -25,6 +25,8 @@ type TransactionData = {
   transactionType: 'initial_deposit' | 'renewal'
   amountInLamports: number
   durationDays: number
+  paymentChain: 'sol' | 'fil'
+  paymentToken: 'SOL' | 'USDFC'
 }
 
 /**
@@ -243,52 +245,24 @@ export const batchUpdateWarningSentAt = async (depositIds: number[]) => {
   }
 }
 
+/** Every paid upload of a CID: several wallets can pay for the same file. */
+export const getConfirmedUploads = (cid: string) =>
+  db
+    .select()
+    .from(uploads)
+    .where(and(eq(uploads.contentCid, cid), isNotNull(uploads.transactionHash)))
+    .orderBy(uploads.id)
+
 /**
- *
- * @param cid - CID of the upload/deposit to renew
- * @param duration - Number of additional days to extend storage for.
- * @returns Updated uplaod information
+ * What a renewal changes on an upload, for creditPayment. Relative to the
+ * stored values, so renewals confirmed at the same time both count.
  */
-export const renewStorageDuration = async (cid: string, duration: number) => {
-  try {
-    const existingUpload = await db
-      .select()
-      .from(uploads)
-      .where(eq(uploads.contentCid, cid))
-      .limit(1)
-
-    if (!existingUpload || existingUpload.length === 0) {
-      logger.warn('File upload with CID does not exist', { cid })
-      return null
-    }
-
-    const deposit = existingUpload[0]
-
-    const newStorageExpirationDate = getNewStorageExpirationDate(
-      deposit.expiresAt ?? '',
-      duration,
-    )
-
-    const newDuration = deposit.durationDays + duration
-    const deposits = await db
-      .update(uploads)
-      .set({
-        durationDays: newDuration,
-        deletionStatus: 'active',
-        warningSentAt: null,
-        expiresAt: newStorageExpirationDate,
-      })
-      .where(eq(uploads.contentCid, cid))
-      .returning()
-
-    return deposits[0] || null
-  } catch (error) {
-    logger.error('Failed to renew storage duration', {
-      error: error instanceof Error ? error.message : String(error),
-    })
-    return null
-  }
-}
+export const extendBy = (days: number) => ({
+  durationDays: sql`${uploads.durationDays} + ${days}::int`,
+  expiresAt: sql`greatest(${uploads.expiresAt}, (now() at time zone 'utc')::date) + ${days}::int`,
+  deletionStatus: 'active',
+  warningSentAt: null,
+})
 
 /**
  * Find pending uploads older than the given age in hours.
@@ -340,32 +314,6 @@ export const isCidInUse = async (cid: string, exceptId: number) => {
     )
     .limit(1)
   return others.length > 0
-}
-
-/**
- * Save a transaction for an upload
- */
-export const saveTransaction = async (data: TransactionData) => {
-  try {
-    const result = await db
-      .insert(transaction)
-      .values({
-        depositId: data.depositId,
-        contentCid: data.contentCid,
-        transactionHash: data.transactionHash,
-        transactionType: data.transactionType,
-        amountInLamports: data.amountInLamports,
-        durationDays: data.durationDays,
-      })
-      .returning()
-
-    return result[0] || null
-  } catch (err) {
-    logger.error('Error saving transaction', {
-      error: err instanceof Error ? err.message : String(err),
-    })
-    return null
-  }
 }
 
 /**
