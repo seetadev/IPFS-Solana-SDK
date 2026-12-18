@@ -9,11 +9,15 @@ import { agentPaymentMiddleware } from '../middlewares/x402.middleware.js'
 const upload = multer()
 
 // x402 priced the request from the size validateAgentQuery checked, so buffer
-// no more than that, one file. busboy reports the limit once a file reaches
-// it, so allow one byte more.
+// no more than that: one file and no text fields (the SDK sends none). busboy
+// reports the limit once a file reaches it, so allow one byte more.
 const agentUpload: RequestHandler = (req, res, next) =>
   multer({
-    limits: { fileSize: (res.locals.agentQuery?.size ?? 0) + 1, files: 1 },
+    limits: {
+      fileSize: (res.locals.agentQuery?.size ?? 0) + 1,
+      files: 1,
+      fields: 0,
+    },
   }).single('file')(req, res, (err) => {
     if (!(err instanceof multer.MulterError)) return next(err)
     return res.status(400).json({

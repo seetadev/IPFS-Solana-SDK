@@ -93,6 +93,19 @@ describe('POST /upload/agent file size', () => {
     expect(fetched).toEqual([])
   })
 
+  it('rejects text fields instead of buffering them', async () => {
+    const form = new FormData()
+    form.append('note', 'x')
+    form.append('file', new Blob([new Uint8Array(10)]), 'f.bin')
+    const res = await realFetch(`${base}/upload/agent?size=10&duration=30`, {
+      method: 'POST',
+      body: form,
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ message: 'Too many fields' })
+    expect(fetched).toEqual([])
+  })
+
   it('lets a file of exactly the priced size through to storage', async () => {
     const res = await upload(10, 10)
     // past the size checks: the stubbed database makes it fail with a 500
