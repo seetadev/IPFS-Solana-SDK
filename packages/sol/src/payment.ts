@@ -39,6 +39,9 @@ export async function createDepositTxn(
   apiEndpoint: string,
 ): Promise<UploadResult> {
   const { file, duration, payer, connection, signTransaction, userEmail } = args
+  // set once the payment may have gone through, so a later failure returns it
+  let sentSignature = ''
+  let cid = ''
   try {
     const formData = new FormData()
     file.forEach((f) => formData.append('file', f))
@@ -79,7 +82,7 @@ export async function createDepositTxn(
     let signature: string
 
     try {
-      signature = await connection.sendRawTransaction(signedTx.serialize(), {
+      signature = await sendSignedTransaction(connection, signedTx, {
         skipPreflight: false, // not sure we should be disabling this verification step
         preflightCommitment: 'confirmed',
       })
@@ -103,8 +106,14 @@ export async function createDepositTxn(
         )
       }
 
+      if (err instanceof PaymentNotRecordedError) {
+        sentSignature = err.signature
+        cid = depositRes.cid
+      }
       throw err
     }
+    sentSignature = signature
+    cid = depositRes.cid
     const confirmation = await connection.confirmTransaction(
       {
         signature,
@@ -119,6 +128,9 @@ export async function createDepositTxn(
         'Failed to confirm this transaction:',
         confirmation.value.err,
       )
+      // failed on chain, so nothing was paid
+      sentSignature = ''
+      cid = ''
       throw new Error(
         `Transaction failed: ${JSON.stringify(confirmation.value.err)}`,
       )
@@ -126,15 +138,9 @@ export async function createDepositTxn(
 
     let confirmRes
     try {
-      confirmRes = await fetch(`${apiEndpoint}/upload/confirm`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          cid: depositRes.cid,
-          transactionHash: signature,
-        }),
+      confirmRes = await postConfirmation(`${apiEndpoint}/upload/confirm`, {
+        cid: depositRes.cid,
+        transactionHash: signature,
       })
 
       if (!confirmRes.ok) {
@@ -167,14 +173,18 @@ export async function createDepositTxn(
       console.error('Error stack:', error.stack)
     }
 
+    const reason =
+      error instanceof Error ? error.message : 'Unknown error occurred'
     return {
-      signature: '' as Signature,
+      signature: sentSignature as Signature,
       success: false,
-      cid: '',
+      cid,
       url: '',
       message: '',
       fileInfo: undefined,
-      error: error instanceof Error ? error.message : 'Unknown error occurred',
+      error: sentSignature
+        ? `${reason}. Payment ${sentSignature} may already have gone through, so do not pay again.`
+        : reason,
     }
   }
 }

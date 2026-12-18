@@ -7,7 +7,12 @@ import {
   Transaction,
 } from '@solana/web3.js'
 import { getBase58Decoder } from '@solana/kit'
-import { Client, Environment, PaymentNotRecordedError } from '../src/index'
+import {
+  Client,
+  createDepositTxn,
+  Environment,
+  PaymentNotRecordedError,
+} from '../src/index'
 import { renewStorageTxn } from '../src/payment'
 
 const API = 'https://api.test.invalid'
@@ -121,6 +126,18 @@ const renew = (connection: Connection) =>
     {
       cid: CID,
       duration: 30,
+      payer: payer.publicKey,
+      connection,
+      signTransaction,
+    },
+    API,
+  )
+
+const deposit = (connection: Connection) =>
+  createDepositTxn(
+    {
+      file: [new File(['x'], 'x.txt')],
+      duration: 30 * 86400,
       payer: payer.publicKey,
       connection,
       signTransaction,
@@ -246,5 +263,43 @@ describe('Client.confirmRenewal', () => {
       /Transaction not found/,
     )
     assert.equal(err.signature, SIGNATURE)
+  })
+})
+
+describe('createDepositTxn after the payment is sent', () => {
+  it('returns the signature and cid when the server does not confirm', async () => {
+    confirmRenewalStatus = 500
+    const result = await deposit(fakeConnection())
+    assert.equal(result.success, false)
+    assert.equal(result.signature, SIGNATURE)
+    assert.equal(result.cid, CID)
+    assert.match(result.error ?? '', /Transaction not found.*do not pay again/)
+  })
+
+  it('returns the signature when confirming or sending loses its answer', async () => {
+    const unconfirmed = await deposit(
+      fakeConnection(null, { confirmTransaction: dropped }),
+    )
+    assert.equal(unconfirmed.signature, SIGNATURE)
+
+    const unanswered = await deposit(
+      fakeConnection(null, { sendRawTransaction: dropped }),
+    )
+    assert.equal(unanswered.signature, signedSignature)
+    assert.equal(unanswered.cid, CID)
+  })
+
+  it('retries the confirm call on 503', async () => {
+    firstConfirms = [503]
+    const result = await deposit(fakeConnection())
+    assert.equal(result.success, true)
+    assert.equal(bodies.length, 2)
+  })
+
+  it('returns no signature when the transaction failed on chain', async () => {
+    const result = await deposit(fakeConnection({ InstructionError: [0, {}] }))
+    assert.equal(result.success, false)
+    assert.equal(result.signature, '')
+    assert.match(result.error ?? '', /^Transaction failed: /)
   })
 })

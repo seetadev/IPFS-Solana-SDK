@@ -39,7 +39,10 @@ export interface UploadResult {
   message?: string
   /** similar to message above  but for error cases. can extrapoloate this later */
   error?: string
-  /** signature of the succesful transaction */
+  /**
+   * signature of the transaction. When `success` is false and this is set, the
+   * payment was sent and may have gone through: do not pay again.
+   */
   signature: Signature
   /** status of the request. successful or not. */
   success: boolean
