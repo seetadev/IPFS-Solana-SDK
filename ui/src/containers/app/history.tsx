@@ -19,12 +19,13 @@ import {
 } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { HistoryNotice } from '@/components/history-notice'
 import { useUploadHistory } from '@/hooks/upload-history'
 import type { Filter } from '@/lib/types'
 import { formatFileSize } from '@/lib/utils'
 
 export const UploadHistory = () => {
-  const { files, isLoading } = useUploadHistory()
+  const { files, isLoading, needsSignIn, loadError } = useUploadHistory()
   const [searchTerm, setSearchTerm] = useState('')
   const [filterStatus, setFilterStatus] = useState<Filter>('all')
 
@@ -60,6 +61,8 @@ export const UploadHistory = () => {
     const matchesFilter = filterStatus === 'all' || file.status === filterStatus
     return matchesSearch && matchesFilter
   })
+
+  if (needsSignIn || loadError) return <HistoryNotice />
 
   if (isLoading) {
     return (

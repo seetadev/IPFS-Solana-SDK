@@ -1,12 +1,13 @@
 import { Box, HStack, IconButton, Stack, Text, VStack } from '@chakra-ui/react'
 import { ArrowSquareOutIcon, CopyIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
+import { HistoryNotice } from '@/components/history-notice'
 import { useUploadHistory } from '@/hooks/upload-history'
 import { useChainContext } from '@/hooks/context'
 import type { UploadedFile } from '@/lib/types'
 
 export const Transactions = () => {
-  const { files, isLoading, stats } = useUploadHistory()
+  const { files, isLoading, stats, needsSignIn, loadError } = useUploadHistory()
   const { selectedChain } = useChainContext()
 
   const SOL_DECIMALS = 4
@@ -39,6 +40,8 @@ export const Transactions = () => {
       )
     }
   }
+
+  if (needsSignIn || loadError) return <HistoryNotice />
 
   if (isLoading) {
     return (
