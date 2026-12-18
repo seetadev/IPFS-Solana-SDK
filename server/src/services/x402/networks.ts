@@ -6,7 +6,7 @@ export const BASE_SEPOLIA: Network = 'eip155:84532'
 export const SOLANA_MAINNET: Network = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
 export const SOLANA_DEVNET: Network = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 
-type AgentPaymentNetwork = {
+export type AgentPaymentNetwork = {
   chain: 'base' | 'sol'
   network: Network
   payTo: string
