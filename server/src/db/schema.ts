@@ -43,8 +43,6 @@ export const uploads = pgTable('uploads', {
   warningSentAt: date('warning_sent_at'),
   paymentChain: varchar('payment_chain', { length: 10 }).default('sol'),
   paymentToken: varchar('payment_token', { length: 10 }).default('SOL'),
-  // the only Stripe Checkout Session allowed to activate this upload
-  checkoutSessionId: varchar('checkout_session_id', { length: 255 }),
 })
 
 export const transaction = pgTable('transaction', {
@@ -56,7 +54,7 @@ export const transaction = pgTable('transaction', {
   transactionHash: varchar('transaction_hash', { length: 255 })
     .notNull()
     .unique(),
-  transactionType: varchar('transaction_type', { length: 20 }).notNull(), // 'initial_deposit' | 'renewal'
+  transactionType: varchar('transaction_type', { length: 20 }).notNull(), // 'initial_deposit' | 'renewal' | 'refund' | 'checkout'
   amountInLamports: bigint('amount_in_lamports', { mode: 'number' }).notNull(),
   durationDays: integer('duration_days').notNull(),
   createdAt: date('created_at', { mode: 'date' }).notNull().defaultNow(),

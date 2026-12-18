@@ -26,8 +26,8 @@ type TransactionData = {
   transactionType: 'initial_deposit' | 'renewal'
   amountInLamports: number
   durationDays: number
-  paymentChain: 'sol' | 'fil'
-  paymentToken: 'SOL' | 'USDFC'
+  paymentChain: 'sol' | 'fil' | 'stripe'
+  paymentToken: 'SOL' | 'USDFC' | 'USD'
 }
 
 /**
@@ -363,9 +363,13 @@ export const getTransactionsForCID = async (cid: string) => {
       .select()
       .from(transaction)
       .where(
-        inArray(
-          transaction.depositId,
-          deposits.map(({ id }) => id),
+        and(
+          inArray(
+            transaction.depositId,
+            deposits.map(({ id }) => id),
+          ),
+          // opened card checkouts, see card-uploads.ts
+          sql`${transaction.transactionType} <> 'checkout'`,
         ),
       )
       .orderBy(transaction.createdAt, transaction.id)

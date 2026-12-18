@@ -12,11 +12,8 @@ import {
 } from '../services/fil/verify.service.js'
 import { getSolPrice } from '../services/price/sol-price.service.js'
 import {
-  CHECKOUT_TTL_SECONDS,
-  canRestartCheckout,
-  closePreviousCheckout,
   getChargeCents,
-  getCheckoutReturnUrls,
+  openCheckout,
   stripe,
 } from '../services/stripe/stripe.service.js'
 import { PaginationContext } from '../types.js'
@@ -874,14 +871,11 @@ export const depositStripe = async (req: Request, res: Response) => {
         .status(400)
         .json({ message: 'userAddress is required (max 44 characters)' })
 
-    const durationInSeconds = parseInt(duration as string, 10)
-    if (
-      Number.isNaN(durationInSeconds) ||
-      durationInSeconds < MIN_DURATION_SECONDS
-    )
-      return res.status(400).json({
-        message: `Duration must be at least ${MIN_DURATION_SECONDS} seconds`,
-      })
+    const { ratePerBytePerDay, minDurationDays } = await getPricingConfig()
+    const durationCheck = checkDepositDuration(duration, minDurationDays)
+    if (!durationCheck.ok)
+      return res.status(400).json({ message: durationCheck.message })
+    const duration_days = durationCheck.days
 
     if (
       userEmail &&
@@ -892,8 +886,6 @@ export const depositStripe = async (req: Request, res: Response) => {
       ? userEmail.trim().slice(0, 254)
       : undefined
 
-    const { ratePerBytePerDay } = await getPricingConfig()
-    const duration_days = Math.floor(durationInSeconds / DAY_TIME_IN_SECONDS)
     const { priceCents, chargeCents } = getChargeCents(
       getAmountInUSD(totalSize, ratePerBytePerDay, duration_days),
     )
@@ -907,129 +899,102 @@ export const depositStripe = async (req: Request, res: Response) => {
         : directoryName || `dir-${Date.now()}`,
     )
 
-    const [existingUpload] = await db
+    const rows = await db
       .select()
       .from(uploads)
       .where(eq(uploads.contentCid, pinnedCID))
-      .limit(1)
+      .orderBy(uploads.id)
 
-    if (existingUpload?.transactionHash)
+    // an upload that expired and was removed can be bought again: there is no
+    // card renewal
+    const confirmed = rows.find(
+      (row) => row.transactionHash && row.deletionStatus !== 'deleted',
+    )
+    if (confirmed)
       return res.status(409).json({
         message: 'This file has already been uploaded',
-        cid: existingUpload.contentCid,
-        expiresAt: existingUpload.expiresAt,
+        cid: confirmed.contentCid,
+        expiresAt: confirmed.expiresAt,
       })
 
-    if (existingUpload && !canRestartCheckout(existingUpload, userAddress))
-      return res.status(409).json({
-        message: 'A payment for this file is already pending',
-        cid: pinnedCID,
-      })
-
-    if (
-      existingUpload?.checkoutSessionId &&
-      !(await closePreviousCheckout(existingUpload.checkoutSessionId))
+    // every payer has their own pending row, see deposit()
+    const own = rows.filter(
+      (row) =>
+        row.paymentChain === 'stripe' &&
+        row.depositKey === userAddress &&
+        !row.transactionHash,
     )
-      return res.status(409).json({
-        message: 'This file has already been paid for',
-        cid: pinnedCID,
-      })
 
     Sentry.setTag('operation', 'deposit-stripe')
     Sentry.setTag('payment_chain', 'stripe')
 
     const fileName =
       fileArray.length === 1 ? fileArray[0].originalname : directoryName || null
-    const pending = {
+    const request = {
       depositAmount: chargeCents,
       durationDays: duration_days,
-      depositKey: userAddress,
       expiresAt: getExpiryDate(duration_days),
       userEmail: sanitizedEmail || null,
       fileName,
       fileType: fileArray.length === 1 ? fileArray[0].mimetype : 'directory',
       fileSize: totalSize,
-      deletionStatus: 'pending',
-      paymentChain: 'stripe',
-      paymentToken: 'USD',
     }
 
-    // a new row is inserted without a session; an existing one keeps its
-    // data until the compare-and-set below, so a losing request changes nothing
-    const previousSessionId = existingUpload?.checkoutSessionId ?? null
-    const upload =
-      existingUpload ??
-      (
-        await db
-          .insert(uploads)
-          .values({
-            ...pending,
-            contentCid: pinnedCID,
-            depositSlot: 0,
-            lastClaimedSlot: 0,
-            createdAt: new Date().toISOString(),
-            transactionHash: null,
-          })
-          .returning({ id: uploads.id })
-      )[0]
-
-    const session = await stripe.checkout.sessions.create({
-      mode: 'payment',
-      allowed_payment_method_types: ['card'],
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency: 'usd',
-            unit_amount: chargeCents,
-            product_data: {
-              name: `Storage for ${fileName ?? pinnedCID}, ${duration_days} days`,
-            },
-          },
-        },
-      ],
-      metadata: {
-        upload_id: String(upload.id),
+    const checkoutUrl = await openCheckout(
+      {
         cid: pinnedCID,
-        deposit_key: userAddress,
-        duration_days: String(duration_days),
-        price_cents: String(priceCents),
-        charge_cents: String(chargeCents),
+        depositKey: userAddress,
+        durationDays: duration_days,
+        priceCents,
+        chargeCents,
+        fileName,
+        email: sanitizedEmail,
       },
-      client_reference_id: String(upload.id),
-      customer_email: sanitizedEmail,
-      expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_TTL_SECONDS,
-      ...getCheckoutReturnUrls(),
-    })
+      own,
+      async () => {
+        const [saved] =
+          own.length > 0
+            ? await db
+                .update(uploads)
+                .set(request)
+                .where(
+                  and(
+                    eq(uploads.id, own[0].id),
+                    isNull(uploads.transactionHash),
+                  ),
+                )
+                .returning()
+            : await db
+                .insert(uploads)
+                .values({
+                  ...request,
+                  contentCid: pinnedCID,
+                  depositKey: userAddress,
+                  depositSlot: 0,
+                  lastClaimedSlot: 0,
+                  createdAt: new Date().toISOString(),
+                  transactionHash: null,
+                  deletionStatus: 'pending',
+                  warningSentAt: null,
+                  paymentChain: 'stripe',
+                  paymentToken: 'USD',
+                })
+                .returning()
+        if (!saved) throw new Error('The upload was paid for or removed')
+        return saved
+      },
+    )
 
-    // compare-and-set: only the request that still sees the session it closed
-    // may store its own, so concurrent retries cannot orphan a paid session
-    const [swapped] = await db
-      .update(uploads)
-      .set({ ...pending, checkoutSessionId: session.id })
-      .where(
-        and(
-          eq(uploads.id, upload.id),
-          isNull(uploads.transactionHash),
-          previousSessionId === null
-            ? isNull(uploads.checkoutSessionId)
-            : eq(uploads.checkoutSessionId, previousSessionId),
-        ),
-      )
-      .returning({ id: uploads.id })
-
-    if (!swapped) {
-      await stripe.checkout.sessions.expire(session.id)
+    if (!checkoutUrl)
       return res.status(409).json({
-        message: 'Another checkout for this file started at the same time',
+        message: 'This file has already been paid for',
         cid: pinnedCID,
       })
-    }
 
     return res.status(200).json({
       message: 'Checkout ready - pay by card to finalize upload',
       cid: pinnedCID,
-      checkoutUrl: session.url,
+      checkoutUrl,
       priceCents,
       chargeCents,
       fileCount: fileArray.length,
