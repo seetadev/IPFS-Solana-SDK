@@ -79,13 +79,10 @@ const instruction = (
   })),
   data: coder.encode(name, args),
 })
-const create = (
-  user = A,
-  { days = 7, amount = quote(days), size = SIZE, cid = CID } = {},
-) =>
+const create = (user = A, { days = 7, amount = quote(days), cid = CID } = {}) =>
   instruction(user, 'create_deposit', {
     content_cid: cid,
-    file_size: new BN(size),
+    file_size: new BN(SIZE),
     duration_days: days,
     deposit_amount: new BN(amount),
   })
@@ -225,18 +222,31 @@ describe('confirmUpload', () => {
     expect((await call(confirmUpload)).statusCode).toBe(200)
   })
 
-  it('refuses 3650 days paid at the price of 7', async () => {
+  it('credits the quoted 7 days for 3650 days paid at the price of 7', async () => {
     getTransaction.mockResolvedValue(
       tx([create(A, { days: 3650, amount: quote(7) })]),
     )
-    expectRefused(await call(confirmUpload), 400, /do not cover 3650 days/)
+    expect((await call(confirmUpload)).statusCode).toBe(200)
+    expect(creditPayment.mock.calls[0][0]).toMatchObject({ durationDays: 7 })
+    expect(creditPayment.mock.calls[0][1]).toMatchObject({ durationDays: 7 })
+  })
+
+  it('still credits 7 days after the row was quoted again for 1 day', async () => {
+    rows = [pending(A, { durationDays: 1, depositAmount: quote(1) })]
+    expect((await call(confirmUpload)).statusCode).toBe(200)
+    expect(creditPayment.mock.calls[0][1]).toMatchObject({ durationDays: 7 })
+  })
+
+  it('refuses a deposit below the quote, and takes an extension that covers it', async () => {
+    getTransaction.mockResolvedValue(tx([create(A, { amount: 1 })]))
+    expectRefused(await call(confirmUpload), 400, /1 lamports do not cover 7/)
+    getTransaction.mockResolvedValue(tx([extend(A, { days: 7 })]))
+    expect((await call(confirmUpload)).statusCode).toBe(200)
   })
 
   it.each([
     ['another CID', [create(A, { cid: 'bafyother' })], /does not pay/],
     ['another wallet', [create(B)], /does not pay/],
-    ['a renewal', [extend()], /does not pay/],
-    ['too few bytes', [create(A, { size: SIZE - 1 })], /fewer bytes/],
     [
       'a program that is not ours',
       [{ ...create(), programId: otherProgram }],

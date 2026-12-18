@@ -1,5 +1,7 @@
-import { BorshInstructionCoder } from '@coral-xyz/anchor'
+import { BorshAccountsCoder, BorshInstructionCoder } from '@coral-xyz/anchor'
+import { PublicKey } from '@solana/web3.js'
 import type BN from 'bn.js'
+import { sha256 } from 'js-sha256'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { getSolPrice } from '../../services/price/sol-price.service.js'
 import { getAmountInLamportsFromUSD } from '../constant.js'
@@ -29,7 +31,6 @@ export class TransactionNotVisibleError extends Error {}
 interface PaymentArgs {
   content_cid: string
   // create_deposit
-  file_size: BN
   duration_days: number
   deposit_amount: BN
   // extend_storage_duration
@@ -43,8 +44,8 @@ interface SolPayment {
   days: number
   /** lamports */
   amount: number
-  /** bytes declared by create_deposit; null when the payment is a renewal */
-  fileSize: number | null
+  /** contains create_deposit, not only extensions */
+  isDeposit: boolean
 }
 
 async function getConfirmedTransaction(signature: string) {
@@ -66,9 +67,12 @@ async function getConfirmedTransaction(signature: string) {
  * transaction, never from the request: the program only lets `user` pay into
  * the deposit account of (user, CID), and a successful transaction means every
  * instruction in it, inner ones included, ran. Several payments by one wallet
- * for the same CID add up.
+ * for the same CID add up. The size declared on chain is not checked: what the
+ * payment is worth is worked out from the size the server measured.
  *
- * @param kind - an initial deposit must contain create_deposit, a renewal must not
+ * @param kind - a renewal must not contain create_deposit. An initial deposit
+ * may be an extension only: that is how a wallet pays when its deposit account
+ * exists but does not cover the upload (see getDeposit).
  * @returns the payment with its row, or why there is none
  * @throws TransactionNotVisibleError when the node does not show the transaction
  */
@@ -112,18 +116,18 @@ export async function findSolPayment<Row extends { depositKey: string }>(
       wallet,
       days: 0,
       amount: 0,
-      fileSize: null,
+      isDeposit: false,
     }
     paid.days += isCreate ? args.duration_days : args.duration
     paid.amount += Number(
       isCreate ? args.deposit_amount : args.storage_extension_cost,
     )
-    if (isCreate) paid.fileSize = Number(args.file_size)
+    paid.isDeposit ||= isCreate
     payments.set(wallet, paid)
   }
 
   for (const payment of payments.values()) {
-    if ((payment.fileSize !== null) !== (kind === 'initial_deposit')) continue
+    if (kind === 'renewal' && payment.isDeposit) continue
     const row = rows.find(
       ({ depositKey }) =>
         depositKey === payment.wallet ||
@@ -150,4 +154,53 @@ export async function coversQuote(
     await getSolPrice(),
   )
   return lamports >= quote * MIN_QUOTE_SHARE
+}
+
+/**
+ * Days a deposit buys for a pending upload, 0 when it does not pay for it.
+ * Normally the deposit is what the row was quoted. If not (the row was quoted
+ * again before the payment landed, or the client changed the instruction), the
+ * days in it count when the amount covers them at the current price, else the
+ * quoted days when the amount covers that quote.
+ */
+export async function daysPaidFor(
+  upload: {
+    fileSize: number | null
+    durationDays: number
+    depositAmount: number
+  },
+  paid: { days: number; amount: number },
+): Promise<number> {
+  const coversRow = paid.amount >= upload.depositAmount
+  if (coversRow && paid.days <= upload.durationDays) return paid.days
+  if (await coversQuote(upload.fileSize, paid.days, paid.amount))
+    return paid.days
+  return coversRow ? upload.durationDays : 0
+}
+
+/**
+ * What `wallet` has paid for `cid` so far according to its deposit account, or
+ * null when it has none. The program creates that account once and never closes
+ * it: later payments have to be extensions.
+ */
+export async function getDeposit(
+  wallet: string,
+  cid: string,
+): Promise<{ days: number; amount: number } | null> {
+  const { idl, programId } = await getIdlAndProgramId()
+  const [pda] = PublicKey.findProgramAddressSync(
+    [
+      Buffer.from('deposit'),
+      new PublicKey(wallet).toBuffer(),
+      Buffer.from(sha256.digest(cid)),
+    ],
+    programId,
+  )
+  const info = await connection.getAccountInfo(pda, 'confirmed')
+  if (!info?.owner.equals(programId)) return null
+  const deposit = new BorshAccountsCoder(idl).decode<{
+    duration_days: number
+    deposit_amount: BN
+  }>('Deposit', info.data)
+  return { days: deposit.duration_days, amount: Number(deposit.deposit_amount) }
 }
