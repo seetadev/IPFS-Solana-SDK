@@ -64,15 +64,9 @@ uploadsRouter.post(
 uploadsRouter.get('/history', uploadsController.getUploadHistory)
 uploadsRouter.post('/confirm', uploadsController.confirmUpload)
 uploadsRouter.post('/quote', carController.quoteCar)
-uploadsRouter.post(
-  '/car',
-  uploadLimiter,
-  express.raw({
-    type: 'application/vnd.ipld.car',
-    limit: carController.MAX_CAR_BYTES,
-  }),
-  carController.uploadCar,
-)
+// no uploadLimiter: it would lock out a payer who has to retry. The handler
+// reads a body only for an upload that is paid for, and few at a time.
+uploadsRouter.post('/car', carController.uploadCar)
 uploadsRouter.post('/fil/verify-payment', uploadsController.verifyUsdFcPayment)
 
 uploadsRouter.post('/agent', agentUpload, agentController.uploadAgentFile)

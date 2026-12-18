@@ -1,7 +1,12 @@
 import { eq, not } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
-import { uploads } from '../db/schema.js'
+import {
+  AWAITING_CAR,
+  IMPORTING_CAR,
+  isUnpinned,
+  uploads,
+} from '../db/schema.js'
 import {
   batchUpdateWarningSentAt,
   getAbandonedPendingUploads,
@@ -11,10 +16,16 @@ import {
   updateDeletionStatus,
 } from '../db/uploads.js'
 import { sendBatchExpirationWarningEmail } from '../services/email/resend.service.js'
-import { unpinCID } from '../services/storage/pinata.service.js'
+import { isPinned, unpinCID } from '../services/storage/pinata.service.js'
 import { UsageService } from '../services/usage/usage.service.js'
 import { logger } from '../utils/logger.js'
-import { daysPaidFor, getDeposit } from '../utils/solana/deposit-pda.js'
+import {
+  daysPaidFor,
+  findDepositSignature,
+  findSolPayment,
+  getDeposit,
+} from '../utils/solana/deposit-pda.js'
+import { activateUpload } from './upload.controller.js'
 
 /**
  * Checks for uploads needing expiration warnings and sends batched emails
@@ -172,7 +183,28 @@ export const deleteExpiredUploads = async (_req: Request, res: Response) => {
 const isPaidOnChain = async (record: typeof uploads.$inferSelect) => {
   if ((record.paymentChain ?? 'sol') !== 'sol') return false
   const deposit = await getDeposit(record.depositKey, record.contentCid)
+  // what a deposit buys is worked out from the CAR, which is still missing
+  if (deposit && isUnpinned(record)) return true
   return deposit !== null && (await daysPaidFor(record, deposit)) > 0
+}
+
+/**
+ * Activates a paid upload whose import ended after its client stopped asking.
+ * Without this it would be stored for ever: only active uploads expire.
+ */
+const finishImport = async (record: typeof uploads.$inferSelect) => {
+  const { contentCid: cid, depositKey } = record
+  if (record.deletionStatus !== IMPORTING_CAR || !(await isPinned(cid)))
+    return false
+  const signature = await findDepositSignature(depositKey, cid)
+  const paid =
+    signature &&
+    (await findSolPayment([record], cid, signature, 'initial_deposit'))
+  if (!paid || typeof paid === 'string') return false
+  // the days were worked out when the CAR was received
+  await activateUpload(record, paid, record.durationDays, signature)
+  logger.info('Activated an upload whose import had ended', { cid })
+  return true
 }
 
 /**
@@ -198,13 +230,18 @@ export const deleteAbandonedUploads = async (_req: Request, res: Response) => {
     for (const record of abandoned) {
       try {
         if (await isPaidOnChain(record)) {
+          if (await finishImport(record)) continue
           logger.warn('Keeping an upload that is paid for but not confirmed', {
             id: record.id,
             cid: record.contentCid,
           })
           continue
         }
-        if (!(await isCidInUse(record.contentCid, record.id)))
+        // a quote alone pins nothing, so whatever has this CID is not ours
+        if (
+          record.deletionStatus !== AWAITING_CAR &&
+          !(await isCidInUse(record.contentCid, record.id))
+        )
           await unpinCID(record.contentCid)
         await db.delete(uploads).where(eq(uploads.id, record.id))
         logger.info('Removed abandoned upload', {

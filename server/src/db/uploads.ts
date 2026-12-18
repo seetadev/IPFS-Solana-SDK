@@ -8,6 +8,7 @@ import {
   lt,
   lte,
   ne,
+  notInArray,
   or,
   sql,
 } from 'drizzle-orm'
@@ -16,7 +17,7 @@ import { gatewayUrl } from '../services/storage/pinata.service.js'
 import { PaginationContext } from '../types.js'
 import { logger } from '../utils/logger.js'
 import { db } from './db.js'
-import { transaction, uploads } from './schema.js'
+import { AWAITING_CAR, IMPORTING_CAR, transaction, uploads } from './schema.js'
 
 type TransactionData = {
   depositId: number
@@ -266,7 +267,8 @@ export const extendBy = (days: number) => ({
 
 /**
  * Find pending uploads older than the given age in hours.
- * These are files pinned to Pinata but never paid for — safe to unpin and remove.
+ * Most are files pinned to Pinata but never paid for. Check for a payment before
+ * removing one: it may be paid for and not confirmed, or waiting for its file.
  * @param abandonedAfterHowManyHours - Age threshold in hours (default: 24)
  */
 export const getAbandonedPendingUploads = async (
@@ -282,7 +284,11 @@ export const getAbandonedPendingUploads = async (
       .from(uploads)
       .where(
         and(
-          eq(uploads.deletionStatus, 'pending'),
+          inArray(uploads.deletionStatus, [
+            'pending',
+            AWAITING_CAR,
+            IMPORTING_CAR,
+          ]),
           isNull(uploads.transactionHash),
           lt(uploads.createdAt, cutoff),
         ),
@@ -299,7 +305,8 @@ export const getAbandonedPendingUploads = async (
 
 /**
  * True when an upload other than `exceptId` still needs the CID pinned. Pending
- * ones count: they may be paid for but not confirmed yet.
+ * ones count: they may be paid for but not confirmed yet. One that still waits
+ * for its file does not: it has pinned nothing.
  */
 export const isCidInUse = async (cid: string, exceptId: number) => {
   const others = await db
@@ -309,7 +316,7 @@ export const isCidInUse = async (cid: string, exceptId: number) => {
       and(
         eq(uploads.contentCid, cid),
         ne(uploads.id, exceptId),
-        ne(uploads.deletionStatus, 'deleted'),
+        notInArray(uploads.deletionStatus, ['deleted', AWAITING_CAR]),
       ),
     )
     .limit(1)

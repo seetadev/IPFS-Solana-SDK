@@ -3,7 +3,7 @@ import { PublicKey } from '@solana/web3.js'
 import { and, eq, isNull, or } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
-import { configTable, uploads } from '../db/schema.js'
+import { AWAITING_CAR, configTable, isUnpinned, uploads } from '../db/schema.js'
 import { creditPayment, getUserHistory } from '../db/uploads.js'
 import {
   getUsdfcContractAddress,
@@ -23,6 +23,7 @@ import { isPaidBy } from '../utils/paid-by.js'
 import { getPricingConfig } from '../utils/pricing.js'
 import {
   daysPaidFor,
+  daysPaidForCar,
   findSolPayment,
   getDeposit,
   TryAgainError,
@@ -281,8 +282,14 @@ export const deposit = async (req: Request, res: Response) => {
         (row.paymentChain ?? 'sol') === 'sol' && row.depositKey === publicKey,
     )
     const onChain = await getDeposit(publicKey, pinnedCID)
-    const isPaid =
-      onChain !== null && (await daysPaidFor(own ?? request, onChain)) > 0
+    // the size in a quote for a CAR was never checked, the size here was
+    const paidDays =
+      onChain === null
+        ? 0
+        : own?.deletionStatus === AWAITING_CAR
+          ? await daysPaidForCar(own, totalSize, onChain)
+          : await daysPaidFor(own ?? request, onChain)
+    const isPaid = paidDays > 0
 
     if (!own) {
       await db.insert(uploads).values({
@@ -301,7 +308,18 @@ export const deposit = async (req: Request, res: Response) => {
     } else if (!isPaid) {
       await db
         .update(uploads)
-        .set(request)
+        .set({ ...request, deletionStatus: 'pending' })
+        .where(and(eq(uploads.id, own.id), isNull(uploads.transactionHash)))
+    } else if (isUnpinned(own)) {
+      // paid through /upload/quote; the file is pinned now, so it can be confirmed
+      await db
+        .update(uploads)
+        .set({
+          deletionStatus: 'pending',
+          fileSize: totalSize,
+          durationDays: paidDays,
+          depositAmount: onChain?.amount,
+        })
         .where(and(eq(uploads.id, own.id), isNull(uploads.transactionHash)))
     }
 
@@ -606,6 +624,34 @@ export const getUploadHistory = async (req: Request, res: Response) => {
   }
 }
 
+/** Records a verified deposit and activates the upload it pays for. */
+export const activateUpload = (
+  row: typeof uploads.$inferSelect,
+  paid: { wallet: string; amount: number },
+  days: number,
+  transactionHash: string,
+) =>
+  creditPayment(
+    {
+      depositId: row.id,
+      contentCid: row.contentCid,
+      transactionHash,
+      transactionType: 'initial_deposit',
+      amountInLamports: paid.amount,
+      durationDays: days,
+      paymentChain: 'sol',
+      paymentToken: 'SOL',
+    },
+    {
+      transactionHash,
+      deletionStatus: 'active',
+      depositKey: paid.wallet,
+      depositAmount: paid.amount,
+      durationDays: days,
+      expiresAt: getExpiryDate(days),
+    },
+  )
+
 /**
  * Marks a pending upload as confirmed. The wallet, size, days and amount are
  * read from the transaction (see findSolPayment) and are what gets recorded.
@@ -660,31 +706,22 @@ export const confirmUpload = async (req: Request, res: Response) => {
       })
 
     const { row } = paid
+    if (isUnpinned(row))
+      return res.status(409).json({
+        message:
+          'This upload is paid for but its file has not been stored yet. Send the CAR to /upload/car',
+      })
     const days = await daysPaidFor(row, paid)
     if (days === 0)
       return res.status(400).json({
         message: `Deposit could not be verified on chain: ${paid.amount} lamports do not cover ${paid.days} days. Upload the file again to pay for it`,
       })
 
-    const confirmedUpload = await creditPayment(
-      {
-        depositId: row.id,
-        contentCid: cid,
-        transactionHash,
-        transactionType: 'initial_deposit',
-        amountInLamports: paid.amount,
-        durationDays: days,
-        paymentChain: 'sol',
-        paymentToken: 'SOL',
-      },
-      {
-        transactionHash,
-        deletionStatus: 'active',
-        depositKey: paid.wallet,
-        depositAmount: paid.amount,
-        durationDays: days,
-        expiresAt: getExpiryDate(days),
-      },
+    const confirmedUpload = await activateUpload(
+      row,
+      paid,
+      days,
+      transactionHash,
     )
 
     if (!confirmedUpload)
