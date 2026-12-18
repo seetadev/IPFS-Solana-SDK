@@ -221,7 +221,7 @@ export class UsageService {
     logger.info('usage alert created', alert)
 
     try {
-      await resend.emails.send({
+      const { error } = await resend.emails.send({
         from: EMAIL_FROM as string,
         to: recipients,
         subject: `🚨 [${alert.alertLevel.toUpperCase()}] storage alert - ${alert.alertType.replace(/_/g, ' ')}`,
@@ -262,6 +262,8 @@ export class UsageService {
         `,
         text: `${alert.alertLevel.toUpperCase()} STORAGE ALERT\n\n${alert.message}\n\nAlert Type: ${alert.alertType}`,
       })
+      // the SDK resolves API errors instead of throwing
+      if (error) throw new Error(error.message)
 
       logger.info('alert email sent', {
         to: recipients,

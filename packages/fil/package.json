@@ -1,7 +1,7 @@
 {
   "name": "@toju.network/fil",
   "version": "1.0.0",
-  "description": "Pay for storage with USDFC on IPFS using Storacha's Hot storage network.",
+  "description": "Pay with USDFC on Filecoin to store files on IPFS, pinned via Pinata.",
   "license": "Apache-2.0",
   "type": "module",
   "module": "./dist/index.js",
@@ -9,25 +9,36 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
-    }
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/**/*.map"
   ],
   "publishConfig": {
     "access": "public"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/tojunetwork/afara",
+    "url": "git+https://github.com/seetadev/IPFS-Solana-SDK.git",
     "directory": "packages/fil"
+  },
+  "homepage": "https://github.com/seetadev/IPFS-Solana-SDK/tree/main/packages/fil#readme",
+  "bugs": {
+    "url": "https://github.com/seetadev/IPFS-Solana-SDK/issues"
   },
   "keywords": [
     "usdfc",
-    "storacha",
+    "pinata",
     "typescript",
     "web3",
     "ipfs",

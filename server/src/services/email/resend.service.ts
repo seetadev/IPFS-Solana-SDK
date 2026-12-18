@@ -17,6 +17,9 @@ const EMAIL_CONFIG = {
 
 const BASE_URL = process.env.BASE_URL || 'https://toju.network'
 
+const CARD_NOTICE =
+  'Paid by card, so it cannot be renewed. Upload it again once it has been removed to keep it.'
+
 /**
  * Send batched expiration warning email for multiple uploads
  * @param to - Recipient email address
@@ -31,12 +34,16 @@ export const sendBatchExpirationWarningEmail = async (
     contentCid: string
     expiresAt: string | null
     fileSize: number | null
+    paymentChain?: string | null
   }>,
 ) => {
   try {
     const count = uploads.length
-    const cids = uploads.map((u) => u.contentCid).join(',')
-    const response = await resend.emails.send({
+    const cids = uploads
+      .filter((u) => u.paymentChain !== 'stripe')
+      .map((u) => u.contentCid)
+      .join(',')
+    const { data, error } = await resend.emails.send({
       from: EMAIL_CONFIG.promulgator
         ? `${EMAIL_CONFIG.promulgator} <${EMAIL_CONFIG.from}>`
         : EMAIL_CONFIG.from,
@@ -47,7 +54,16 @@ export const sendBatchExpirationWarningEmail = async (
       text: getBatchExpirationWarningEmailText(uploads, cids),
     })
 
-    return { success: true, data: response }
+    // the SDK resolves API errors (bad key, rate limit) instead of throwing
+    if (error) {
+      logger.error('Resend rejected batch expiration warning email', {
+        error: error.message,
+        name: error.name,
+      })
+      return { success: false, error: error.message }
+    }
+
+    return { success: true, data }
   } catch (error) {
     logger.error('Failed to send batch expiration warning email', {
       error: error instanceof Error ? error.message : String(error),
@@ -73,6 +89,7 @@ function getBatchExpirationWarningEmailHtml(
     contentCid: string
     expiresAt: string | null
     fileSize: number | null
+    paymentChain?: string | null
   }>,
   cids: string,
 ): string {
@@ -98,8 +115,12 @@ function getBatchExpirationWarningEmailHtml(
           <td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">${expirationDate}</td>
           <td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">${daysRemaining}</td>
           <td style="padding: 12px; border-bottom: 1px solid #e5e7eb;">
-            <a href="${BASE_URL}/renew?cids=${cids}"
-               style="color: #f97316; text-decoration: none; font-weight: 500; cursor: pointer;">Renew →</a>
+            ${
+              upload.paymentChain === 'stripe'
+                ? CARD_NOTICE
+                : `<a href="${BASE_URL}/renew?cids=${cids}"
+               style="color: #f97316; text-decoration: none; font-weight: 500; cursor: pointer;">Renew →</a>`
+            }
           </td>
         </tr>
       `
@@ -141,10 +162,13 @@ function getBatchExpirationWarningEmailHtml(
   </div>
 
   <div style="text-align: center; margin-bottom: 32px;">
-    <a href="${BASE_URL}/renew?cids=${cids}" 
+    ${
+      cids &&
+      `<a href="${BASE_URL}/renew?cids=${cids}" 
        style="display: inline-block; background: #f97316; color: #ffffff; padding: 12px 32px; text-decoration: none; border-radius: 12px; font-size: 16px; font-weight: 600; margin-right: 12px; cursor: pointer;">
       View All & Renew
-    </a>
+    </a>`
+    }
     <a href="${BASE_URL}" 
        style="display: inline-block; background: #ffffff; color: #374151; padding: 12px 32px; text-decoration: none; border-radius: 12px; font-size: 16px; font-weight: 600; border: 1px solid #d1d5db; cursor: pointer;">
       Manage Storage
@@ -177,6 +201,7 @@ function getBatchExpirationWarningEmailText(
     contentCid: string
     expiresAt: string | null
     fileSize: number | null
+    paymentChain?: string | null
   }>,
   cids: string,
 ): string {
@@ -199,7 +224,7 @@ function getBatchExpirationWarningEmailText(
       return `
 ${index + 1}. ${upload.fileName || 'Unnamed'}
    Size: ${formatFileSize(upload.fileSize)}
-   Expires: ${expirationDate} (${daysRemaining} days remaining)
+   Expires: ${expirationDate} (${daysRemaining} days remaining)${upload.paymentChain === 'stripe' ? `\n   ${CARD_NOTICE}` : ''}
       `.trim()
     })
     .join('\n\n')
@@ -211,8 +236,7 @@ You have ${count} upload${count !== 1 ? 's' : ''} expiring soon on toju.
 
 ${uploadList}
 
-View all & renew: ${BASE_URL}/renew?cids=${cids}
-Manage storage: ${BASE_URL}
+${cids && `View all & renew: ${BASE_URL}/renew?cids=${cids}\n`}Manage storage: ${BASE_URL}
 
 What happens after expiration?
 Files will be automatically deleted from storage and removed from IPFS within 30 days.

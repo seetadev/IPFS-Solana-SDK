@@ -10,7 +10,7 @@ export const Transactions = () => {
   const { selectedChain } = useChainContext()
 
   const SOL_DECIMALS = 4
-  const USDFC_DECIMALS = 6
+  const USD_DECIMALS = 6
 
   // Network is determined at build time via env var
   const configuredNetwork =
@@ -97,7 +97,7 @@ export const Transactions = () => {
           >
             {selectedChain === 'sol'
               ? stats.totalSpent.toFixed(SOL_DECIMALS)
-              : stats.totalSpent.toFixed(USDFC_DECIMALS)}
+              : stats.totalSpent.toFixed(USD_DECIMALS)}
             <Text
               as="span"
               fontSize="var(--font-size-lg)"
@@ -218,9 +218,9 @@ export const Transactions = () => {
                   >
                     -
                     {file.cost.toFixed(
-                      selectedChain === 'sol' ? SOL_DECIMALS : USDFC_DECIMALS,
+                      file.token === 'SOL' ? SOL_DECIMALS : USD_DECIMALS,
                     )}{' '}
-                    {selectedChain === 'sol' ? 'SOL' : 'USDFC'}
+                    {file.token}
                   </Text>
                   <Text
                     fontSize="var(--font-size-xs)"
