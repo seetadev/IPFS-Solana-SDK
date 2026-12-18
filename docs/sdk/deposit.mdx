@@ -29,6 +29,8 @@ console.log(`Cost: ${estimate.sol} SOL (${estimate.lamports} lamports)`);
 
 Multiply `sol` by [`getSolPrice()`](/sdk/sol-price) for a USD figure.
 
+It throws when the server refuses the quote, for example for a duration under 7 days. The message has the server's reason and the HTTP status: `Failed to get storage cost estimate: Minimum storage duration is 7 days (HTTP 400)`.
+
 <Note>
   `estimateStorageCost` takes seconds in `@toju.network/sol`, but days in `@toju.network/fil` (`estimateStorageCost(files, days)`) and `@toju.network/x402` (`estimateStorageCost(sizeInBytes, durationDays)`). `createDeposit` always takes `durationDays`.
 </Note>
@@ -87,6 +89,10 @@ const result = await client.createDeposit({
 
 `createDeposit` does not throw when the upload or transaction fails. It catches the error and returns `{ success: false, error }`, so always check `result.success`.
 
+<Warning>
+  If `success` is `false` but `signature` is set, the payment was sent and may have gone through. Keep the signature and do not pay again.
+</Warning>
+
 <ResponseField name="success" type="boolean">
   Whether the upload succeeded
 </ResponseField>
@@ -96,7 +102,7 @@ const result = await client.createDeposit({
 </ResponseField>
 
 <ResponseField name="signature" type="string">
-  Solana transaction signature
+  Solana transaction signature. Empty if no payment was sent, or if it failed on chain
 </ResponseField>
 
 <ResponseField name="url" type="string">
@@ -169,6 +175,7 @@ function UploadComponent() {
         console.log('View file:', result.url);
         console.log('Transaction:', result.signature);
       } else {
+        // result.error says so if the payment was already sent
         toast.error(result.error, { id: toastId });
       }
     } catch (error) {
@@ -282,7 +289,7 @@ Common errors and solutions:
   <Accordion title="Network Error">
     **Error:** Failed to upload to IPFS or confirm transaction
     
-    **Solution:** Implement retry logic or ask user to try again
+    **Solution:** Retry, but only while nothing was paid
     
     ```typescript
     const maxRetries = 3;
@@ -291,6 +298,8 @@ Common errors and solutions:
     while (attempt < maxRetries) {
       const result = await client.createDeposit({...});
       if (result.success) break;
+      // the payment may have gone through: stop instead of paying twice
+      if (result.signature) throw new Error(result.error);
 
       attempt++;
       if (attempt === maxRetries) throw new Error(result.error);
