@@ -64,6 +64,20 @@
       "when": 1742774400000,
       "tag": "0008_backfill_payment_chain",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797465600000,
+      "tag": "0009_repair_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797552000000,
+      "tag": "0010_enable_rls",
+      "breakpoints": true
     }
   ]
 }
