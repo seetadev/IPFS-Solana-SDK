@@ -7,6 +7,7 @@
     "config": "vite.config.ts"
   },
   "vitest": {
-    "config": "vite.config.ts"
+    "config": "vite.config.ts",
+    "entry": ["src/**/*.test.{ts,tsx}"]
   }
 }
