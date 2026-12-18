@@ -51,3 +51,11 @@ it('the agent route looks for a paid upload, not just the first row', async () =
   expect(status).toBe(409)
   expect(pinFiles).not.toHaveBeenCalled()
 })
+
+it('lists the transactions of every upload of a CID', async () => {
+  const { getTransactionsForCID } = await import('../db/uploads.js')
+  answers = [[['1'], ['2']], []]
+  await expect(getTransactionsForCID('bafy')).resolves.toEqual([])
+  expect(sent[1].query).toContain('"deposit_id" in ($1, $2)')
+  expect(sent[1].params).toHaveLength(2)
+})

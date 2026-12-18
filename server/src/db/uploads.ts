@@ -347,40 +347,27 @@ export const creditPayment = async (
 }
 
 /**
- * Get all transactions for an upload (by deposit ID)
- * Internal helper used by getTransactionsForCID
- */
-const getUploadTransactions = async (depositId: number) => {
-  try {
-    const transactions = await db
-      .select()
-      .from(transaction)
-      .where(eq(transaction.depositId, depositId))
-      .orderBy(transaction.createdAt)
-
-    return transactions
-  } catch (err) {
-    logger.error('Error getting upload transactions', {
-      error: err instanceof Error ? err.message : String(err),
-    })
-    return null
-  }
-}
-
-/**
- * Get all transactions for a specific CID
+ * Get all transactions for a specific CID, of every upload of it
  */
 export const getTransactionsForCID = async (cid: string) => {
   try {
-    const deposit = await db
-      .select()
+    const deposits = await db
+      .select({ id: uploads.id })
       .from(uploads)
       .where(eq(uploads.contentCid, cid))
-      .limit(1)
 
-    if (!deposit || deposit.length === 0) return null
+    if (deposits.length === 0) return null
 
-    return await getUploadTransactions(deposit[0].id)
+    return await db
+      .select()
+      .from(transaction)
+      .where(
+        inArray(
+          transaction.depositId,
+          deposits.map(({ id }) => id),
+        ),
+      )
+      .orderBy(transaction.createdAt, transaction.id)
   } catch (err) {
     logger.error('Error getting transactions for CID', {
       error: err instanceof Error ? err.message : String(err),
