@@ -84,7 +84,8 @@ export class AgentClient {
       `${this.apiEndpoint}/pricing/quote?size=${sizeInBytes}&duration=${durationDays}&chain=base`,
     )
 
-    if (!res.ok) throw new Error('Failed to get storage cost estimate')
+    if (!res.ok)
+      throw await responseError(res, 'Failed to get storage cost estimate')
 
     const { quote } = await res.json()
     const totalUSD: number = quote.totalCost
@@ -98,6 +99,18 @@ export class AgentClient {
 
 export function createAgentClient(options: AgentClientOptions): AgentClient {
   return new AgentClient(options)
+}
+
+/**
+ * Builds the error for a non-OK API response: `what` failed, plus the
+ * server's `message` (or `error`) when the body is JSON, plus the HTTP status.
+ */
+async function responseError(res: Response, what: string) {
+  const body = await res.json().catch(() => null)
+  const reason = body?.message || body?.error
+  return new Error(
+    `${what}${reason && typeof reason === 'string' ? `: ${reason}` : ''} (HTTP ${res.status})`,
+  )
 }
 
 export type { Environment }
