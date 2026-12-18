@@ -102,16 +102,12 @@ function MyComponent() {
 
 ## Environment Types
 
-The SDK supports three environments:
+Pick the network with the first argument:
 
 <CodeGroup>
 
 ```typescript Testnet
 const client = useUpload(Environment.testnet);
-```
-
-```typescript Devnet
-const client = useUpload(Environment.devnet);
 ```
 
 ```typescript Mainnet
@@ -121,7 +117,7 @@ const client = useUpload(Environment.mainnet);
 </CodeGroup>
 
 <Warning>
-  Always use `testnet` or `devnet` for development. Only use `mainnet` for production with real tokens.
+  Use `testnet` for development, since staging runs on Solana testnet. Only use `mainnet` for production with real tokens.
 </Warning>
 
 ## Core Methods
@@ -152,7 +148,7 @@ The SDK is type-safe. Import types as needed:
 
 ```typescript
 import type {
-  Environment,
+  ConfirmRenewalParams,
   UploadParams,
   UploadResult,
   UploadHistory,
@@ -168,16 +164,17 @@ import type {
 
 The environment parameter determines which Solana network to use:
 
-- `devnet`: Solana devnet
+- `local`: A local validator, for [working on toju itself](/local-development)
 - `testnet`: Solana testnet, for testing with test SOL
 - `mainnet`: Production with real SOL
+- `devnet`: Read-only. The toju program is not deployed there, so deposits and renewals fail before anything is signed
 
 ### Custom RPC URL (Optional)
 
 By default, the SDK uses public Solana RPC endpoints. For production applications, you should use your own RPC provider (like [Helius](https://helius.dev) or [QuickNode](https://quicknode.com)) to avoid rate limits:
 
 ```typescript
-import { useUpload } from '@toju.network/sol';
+import { useUpload, Environment } from '@toju.network/sol';
 
 // With custom RPC URL
 const client = useUpload(
@@ -207,7 +204,7 @@ const client = new Client({
 ### Checking Balance Before Upload
 
 ```typescript
-import { useUpload } from '@toju.network/sol';
+import { useUpload, Environment } from '@toju.network/sol';
 import { useWallet, useConnection } from '@solana/wallet-adapter-react';
 import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 
@@ -234,7 +231,7 @@ const result = await client.createDeposit({...});
 
 ### Toast Notifications
 
-`createDeposit` does not throw when the upload or transaction fails. It returns `{ success: false, error }`, so check `result.success`.
+`createDeposit` does not throw when the upload or transaction fails. It returns `{ success: false, error }`, so check `result.success`. If `result.signature` is set as well, the payment was already sent: [do not pay again](/sdk/deposit#create-deposit).
 
 ```typescript
 import { toast } from 'sonner';
