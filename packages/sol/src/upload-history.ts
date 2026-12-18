@@ -5,7 +5,9 @@ import { ServerOptions, UploadHistoryResponse } from './types'
  *
  * @param userAddress - The wallet address of the user
  * @param apiEndpoint - Base API URL
- * @param options - Optional server configuration and pagination options
+ * @param options - Optional server configuration and pagination options.
+ *   `accessToken`: a Supabase session token from Sign in with Solana. Servers
+ *   with SUPABASE_URL set only return the history of the wallet that signed in.
  * @returns Promise<UploadHistoryResponse>
  *
  * @example
@@ -28,6 +30,7 @@ export async function getUserUploadHistory(
   options: ServerOptions & {
     page?: number
     limit?: number
+    accessToken?: string
   } = {},
 ): Promise<UploadHistoryResponse> {
   if (!userAddress || typeof userAddress !== 'string') {
@@ -45,6 +48,9 @@ export async function getUserUploadHistory(
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
+          ...(options.accessToken && {
+            Authorization: `Bearer ${options.accessToken}`,
+          }),
         },
       },
     )

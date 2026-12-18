@@ -1,4 +1,5 @@
 import { useAuthContext, useChainContext } from '@/hooks/context'
+import { getWalletAccessToken, supabase } from '@/lib/supabase'
 import type { DashboardStats, UploadedFile } from '@/lib/types'
 import { IS_DEV } from '@/lib/utils'
 import {
@@ -27,6 +28,30 @@ export function useUploadHistory() {
 
   const client = selectedChain === 'sol' ? solClient : filClient
 
+  // ponytail: plain fetch because the published @toju.network/sol can't send a
+  // token yet; use solClient.getUserUploadHistory(address, 1, 20, token) once it can
+  const getSolHistory = async (address: string) => {
+    const token = await getWalletAccessToken(address)
+    if (!token) return null
+    const apiUrl =
+      import.meta.env.VITE_API_URL ||
+      (network === 'mainnet-beta'
+        ? 'https://api.toju.network'
+        : 'https://staging-api.toju.network')
+    const response = await fetch(
+      `${apiUrl}/upload/history?userAddress=${encodeURIComponent(address)}&page=1&limit=20`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    )
+    // the session was revoked or expired: back to the sign-in button
+    if (response.status === 401) return null
+    const body = await response.json().catch(() => null)
+    if (!response.ok || !body)
+      throw new Error(
+        body?.message || `Failed to load your history (${response.status})`,
+      )
+    return body
+  }
+
   const { data, error, isLoading, mutate } = useSWR(
     currentUserAddress
       ? ['upload-history', currentUserAddress, network, selectedChain]
@@ -34,11 +59,13 @@ export function useUploadHistory() {
     async () => {
       if (!currentUserAddress) return null
 
-      const historyData = await client.getUserUploadHistory(
-        currentUserAddress,
-        1,
-        20,
-      )
+      const historyData =
+        selectedChain === 'sol' && supabase
+          ? await getSolHistory(currentUserAddress)
+          : await client.getUserUploadHistory(currentUserAddress, 1, 20)
+
+      // signing here would reopen the wallet on every retry and window focus
+      if (!historyData) return { needsSignIn: true }
 
       if (!historyData.data || historyData.data.length === 0) {
         return {
@@ -114,7 +141,12 @@ export function useUploadHistory() {
     },
   )
 
+  const needsSignIn = Boolean(data?.needsSignIn)
+
   return {
+    needsSignIn,
+    // a failed background refresh keeps showing the history already loaded
+    loadError: error && (!data || needsSignIn) ? (error as Error) : null,
     files: data?.files || [],
     stats: data?.stats || {
       totalFiles: 0,
@@ -123,7 +155,6 @@ export function useUploadHistory() {
       activeFiles: 0,
     },
     isLoading,
-    error,
     refetch: mutate,
   }
 }

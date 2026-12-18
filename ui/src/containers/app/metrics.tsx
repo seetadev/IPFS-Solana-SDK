@@ -7,6 +7,7 @@ import {
   HardDrivesIcon,
   WalletIcon,
 } from '@phosphor-icons/react'
+import { HistoryNotice } from '@/components/history-notice'
 import { useAuthContext } from '@/hooks/context'
 import { useSolPrice } from '@/hooks/sol-price'
 import { useUploadHistory } from '@/hooks/upload-history'
@@ -14,7 +15,7 @@ import { useUploadHistory } from '@/hooks/upload-history'
 export const Metrics = () => {
   const { balance } = useAuthContext()
   const { price: solPrice } = useSolPrice()
-  const { stats, files, isLoading } = useUploadHistory()
+  const { stats, files, isLoading, needsSignIn, loadError } = useUploadHistory()
 
   const formatFileSize = (bytes: number): string => {
     if (bytes === 0) return '0 Bytes'
@@ -27,6 +28,8 @@ export const Metrics = () => {
   const expiredFiles = files.filter((f) => f.status === 'expired').length
   const averageCost =
     stats.totalFiles > 0 ? stats.totalSpent / stats.totalFiles : 0
+
+  if (needsSignIn || loadError) return <HistoryNotice />
 
   if (isLoading) {
     return (

@@ -126,6 +126,18 @@ Fill in your `.env`:
 - `BTRSTACK_SOURCE_TOKEN` / `BTRSTACK_SOURCE_ID` - For Betterstack logging
 - `ADMIN_KEYPAIR` - Output from generate-admin-key.sh
 - `STORACHA_KEY` / `STORACHA_PROOF` - See Storacha setup below
+- `SUPABASE_URL` / `SUPABASE_ANON_KEY` - Optional, see Wallet sign-in below
+
+### Wallet Sign-in (optional)
+
+With `SUPABASE_URL` and `SUPABASE_ANON_KEY` (the project's publishable key) set, `GET /upload/history` for Solana wallets answers only the wallet that signed in with [Sign in with Solana](https://supabase.com/docs/guides/auth/auth-web3). Without them the route stays open.
+
+1. In the Supabase dashboard, enable the Solana Web3 wallet provider under **Authentication**. Locally, set `[auth.web3.solana] enabled = true` in `supabase/config.toml` (CLI 3.x: `config.jsonc`).
+2. Add the UI's URL (e.g. `http://localhost:3000/**`) to the Redirect URLs under **Authentication**. Supabase rejects messages signed for any other URL.
+3. Keep the Web3 rate limit on and consider CAPTCHA; wallet accounts are free to create.
+4. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `ui/.env` to the same project.
+
+Setting `SUPABASE_URL` on the server is the step that breaks callers without a token: they get a 401 for Solana history. Set it last, after the UI is deployed with its two variables and SDK users have moved to a `@toju.network/sol` version that takes an `accessToken`. The token has to come from the same Supabase project, so another app needs that project's URL and publishable key, and its own URL in the Redirect URLs. Unset it to open the route again.
 
 ### Storacha Setup
 
