@@ -106,6 +106,8 @@ export interface OnChainDeposit {
 }
 
 export interface DepositResult extends Pick<UploadResult, 'message' | 'error'> {
+  /** with `payFirst`: the payment already made for this file, instead of instructions */
+  transactionHash?: string
   /** CID of the stored item */
   cid: string
   /** transaction instruction */
@@ -159,6 +161,14 @@ export interface CreateDepositArgs
    * (the file is sent to /upload/deposit and pinned before payment).
    */
   payFirst?: boolean
+}
+
+/** Arguments for finishing a paid `payFirst` upload */
+export interface ResumeUploadParams {
+  /** The same file(s) that were paid for, with the same names */
+  file: File[]
+  /** Signature of the deposit transaction */
+  signature: string
 }
 
 /** Arguments for renewing storage duration */

@@ -12,10 +12,12 @@ import {
   createDepositTxn,
   getStorageRenewalCost,
   renewStorageTxn,
+  resumeUploadTxn,
 } from './payment'
 import {
   ConfirmRenewalParams,
   CreateDepositArgs,
+  ResumeUploadParams,
   StorageRenewalCost,
   StorageRenewalParams,
   UploadResult,
@@ -207,6 +209,23 @@ export class Client {
       },
       this.apiEndpoint,
     )
+  }
+
+  /**
+   * Finishes a `payFirst` upload that was already paid, without a new payment.
+   * Use it when `createDeposit({ payFirst: true })` returns `success: false`
+   * together with a `signature`. Calling `createDeposit` again with the same
+   * files also works: it finds the payment on chain.
+   *
+   * @example
+   * const result = await client.createDeposit({ file, payFirst: true, ...rest })
+   * if (!result.success && result.signature)
+   *   await client.resumeUpload({ file, signature: result.signature })
+   *
+   * @throws {PaymentNotRecordedError} when the upload is still not finished
+   */
+  async resumeUpload(params: ResumeUploadParams): Promise<UploadResult> {
+    return await resumeUploadTxn(params, this.apiEndpoint)
   }
 
   /**

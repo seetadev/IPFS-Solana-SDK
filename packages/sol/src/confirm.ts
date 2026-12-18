@@ -61,20 +61,26 @@ export async function getOnChainError(
 }
 
 /**
- * POSTs a payment signature to the server. Network errors and 503 (the server's
- * RPC node has not seen the transaction yet) are retried a few times.
+ * POSTs JSON, or a CAR, to a server route that is safe to repeat. Network errors
+ * and 503 (the server's RPC node has not seen the transaction yet, for example)
+ * are retried a few times.
  */
 export async function postConfirmation(
   url: string,
-  body: Record<string, unknown>,
+  body: Record<string, unknown> | Blob,
 ): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     const isLastAttempt = attempt === RETRY_DELAYS_MS.length
     try {
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        headers: {
+          'Content-Type':
+            body instanceof Blob
+              ? 'application/vnd.ipld.car'
+              : 'application/json',
+        },
+        body: body instanceof Blob ? body : JSON.stringify(body),
       })
       if (res.status !== 503 || isLastAttempt) return res
     } catch (err) {

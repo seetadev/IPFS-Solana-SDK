@@ -14,6 +14,7 @@ import {
   CreateDepositArgs,
   DepositResult,
   RenewStorageDurationArgs,
+  ResumeUploadParams,
   StorageRenewalCost,
   StorageRenewalResult,
   UploadResult,
@@ -37,52 +38,23 @@ export async function createDepositTxn(
   args: CreateDepositArgs,
   apiEndpoint: string,
 ): Promise<UploadResult> {
-  const { file, duration, payer, connection, signTransaction, userEmail } = args
+  const { payer, connection, signTransaction } = args
   // set once the payment may have gone through, so a later failure returns it
   let sentSignature = ''
   let cid = ''
   try {
     // pay-first: pin nothing until the deposit is on chain, then send the CAR
-    const built = args.payFirst ? await buildCar(file) : undefined
-    let depositReq: Response
-    if (built) {
-      depositReq = await fetch(`${apiEndpoint}/upload/quote`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          publicKey: payer.toBase58(),
-          cid: built.cid,
-          size: built.car.size,
-          duration,
-          userEmail,
-          fileName: file.length === 1 ? file[0].name : args.directoryName,
-          fileType:
-            file.length === 1
-              ? file[0].type || 'application/octet-stream'
-              : 'directory',
-        }),
-      })
-    } else {
-      const formData = new FormData()
-      file.forEach((f) => formData.append('file', f))
-      formData.append('duration', duration.toString())
-      formData.append('publicKey', payer.toBase58())
-      if (userEmail) formData.append('userEmail', userEmail)
-      if (args.directoryName)
-        formData.append('directoryName', args.directoryName)
+    const built = args.payFirst ? await buildCar(args.file) : undefined
+    const depositRes = await requestDeposit(args, apiEndpoint, built)
 
-      depositReq = await fetch(`${apiEndpoint}/upload/deposit`, {
-        method: 'POST',
-        body: formData,
-      })
+    // sends the CAR for a payment made earlier, without asking for another
+    const resume = async (paidWith: string) => {
+      sentSignature = paidWith
+      cid = depositRes.cid
+      return await recordUpload(cid, paidWith, apiEndpoint, built?.car)
     }
-    if (!depositReq.ok)
-      throw await responseError(
-        depositReq,
-        'Failed to get deposit instructions',
-      )
-
-    const depositRes: DepositResult = await depositReq.json()
+    if (depositRes.transactionHash)
+      return await resume(depositRes.transactionHash)
     if (!depositRes.instructions || !depositRes.instructions.length)
       throw new Error('No instructions from deposit API')
 
@@ -111,6 +83,16 @@ export async function createDepositTxn(
         const isDuplicateUpload = logs.some((log) =>
           log.includes('already in use'),
         )
+
+        if (isDuplicateUpload && built) {
+          // an earlier payment landed after this one was quoted
+          const { transactionHash } = await requestDeposit(
+            args,
+            apiEndpoint,
+            built,
+          )
+          if (transactionHash) return await resume(transactionHash)
+        }
 
         if (isDuplicateUpload)
           throw new Error(
@@ -151,51 +133,7 @@ export async function createDepositTxn(
       throw new Error(`Transaction failed: ${JSON.stringify(onChainError)}`)
     }
 
-    let confirmRes
-    try {
-      confirmRes = built
-        ? await fetch(
-            `${apiEndpoint}/upload/car?cid=${encodeURIComponent(
-              depositRes.cid,
-            )}&transactionHash=${encodeURIComponent(signature)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/vnd.ipld.car' },
-              body: built.car,
-            },
-          )
-        : await postConfirmation(`${apiEndpoint}/upload/confirm`, {
-            cid: depositRes.cid,
-            transactionHash: signature,
-          })
-
-      if (!confirmRes.ok) {
-        const errorData = await confirmRes.json().catch(() => ({}))
-        // an earlier attempt was confirmed, only its answer was lost
-        const isConfirmed =
-          confirmRes.status === 409 &&
-          errorData.deposit?.transactionHash === signature
-        if (!isConfirmed)
-          throw new Error(
-            errorData.message || 'Failed to confirm upload on server',
-          )
-      }
-    } catch (err) {
-      console.error('Failed to confirm upload:', err)
-      throw new Error(
-        `Upload confirmation failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
-      )
-    }
-
-    const confirmData = await confirmRes.json().catch(() => ({}))
-
-    return {
-      signature: signature as Signature,
-      success: true,
-      cid: depositRes.cid,
-      url: confirmData?.url || '',
-      message: confirmData?.message || '',
-    }
+    return await recordUpload(cid, signature, apiEndpoint, built?.car)
   } catch (error) {
     console.error(error)
     if (error instanceof Error) {
@@ -214,9 +152,111 @@ export async function createDepositTxn(
       message: '',
       fileInfo: undefined,
       error: sentSignature
-        ? `${reason}. Payment ${sentSignature} may already have gone through, so do not pay again.`
+        ? `${reason}. Payment ${sentSignature} may already have gone through, so do not pay again.${args.payFirst ? ' Retry with resumeUpload and this signature.' : ''}`
         : reason,
     }
+  }
+}
+
+/** Asks the server for the deposit instruction, or for an earlier payment. */
+async function requestDeposit(
+  args: CreateDepositArgs,
+  apiEndpoint: string,
+  built?: { cid: string; car: Blob },
+): Promise<DepositResult> {
+  const { file, duration, payer, userEmail, directoryName } = args
+  let response: Response
+  if (built) {
+    response = await postConfirmation(`${apiEndpoint}/upload/quote`, {
+      publicKey: payer.toBase58(),
+      cid: built.cid,
+      size: built.car.size,
+      duration,
+      userEmail,
+      fileName: file.length === 1 ? file[0].name : directoryName,
+      fileType:
+        file.length === 1
+          ? file[0].type || 'application/octet-stream'
+          : 'directory',
+    })
+  } else {
+    const formData = new FormData()
+    file.forEach((f) => formData.append('file', f))
+    formData.append('duration', duration.toString())
+    formData.append('publicKey', payer.toBase58())
+    if (userEmail) formData.append('userEmail', userEmail)
+    if (directoryName) formData.append('directoryName', directoryName)
+
+    response = await fetch(`${apiEndpoint}/upload/deposit`, {
+      method: 'POST',
+      body: formData,
+    })
+  }
+  if (!response.ok)
+    throw await responseError(response, 'Failed to get deposit instructions')
+  return await response.json()
+}
+
+/** Has the server check a payment and activate its upload, sending `car` if given. */
+async function recordUpload(
+  cid: string,
+  signature: string,
+  apiEndpoint: string,
+  car?: Blob,
+): Promise<UploadResult> {
+  try {
+    const response = car
+      ? await postConfirmation(
+          `${apiEndpoint}/upload/car?cid=${encodeURIComponent(cid)}&transactionHash=${encodeURIComponent(signature)}`,
+          car,
+        )
+      : await postConfirmation(`${apiEndpoint}/upload/confirm`, {
+          cid,
+          transactionHash: signature,
+        })
+    const data = await response.json().catch(() => ({}))
+    // 409 with our signature: an earlier attempt was confirmed, only its answer was lost
+    const isConfirmed =
+      response.ok ||
+      (response.status === 409 && data.deposit?.transactionHash === signature)
+    if (!isConfirmed)
+      throw new Error(data.message || 'Failed to confirm upload on server')
+
+    return {
+      signature: signature as Signature,
+      success: true,
+      cid,
+      url: data.url || '',
+      message: data.message || '',
+    }
+  } catch (err) {
+    console.error('Failed to confirm upload:', err)
+    throw new Error(`Upload confirmation failed: ${reasonOf(err)}`)
+  }
+}
+
+/**
+ * Finishes a `payFirst` upload that was already paid. It sends no transaction.
+ *
+ * @param {Object} params
+ * @param {File[]} params.file - The same file(s), with the same names
+ * @param {string} params.signature - Signature of the deposit transaction
+ *
+ * @returns {Promise<UploadResult>} Result of the upload
+ * @throws {PaymentNotRecordedError} when the upload is still not finished
+ */
+export async function resumeUploadTxn(
+  { file, signature }: ResumeUploadParams,
+  apiEndpoint: string,
+): Promise<UploadResult> {
+  const { cid, car } = await buildCar(file)
+  try {
+    return await recordUpload(cid, signature, apiEndpoint, car)
+  } catch (err) {
+    throw new PaymentNotRecordedError(
+      `${reasonOf(err)}. Payment ${signature} may already have gone through, so do not pay again: retry with resumeUpload and this signature.`,
+      signature as Signature,
+    )
   }
 }
 
