@@ -2,10 +2,11 @@ import type { NextFunction, Request, Response } from 'express'
 import { getPricingConfig } from '../utils/pricing.js'
 
 /**
- * Largest file POST /upload/agent takes. multer holds the whole file in
- * memory, so this bounds one upload's memory; raise it if agents need more.
+ * Largest file POST /upload/agent takes. The file is buffered, hashed and
+ * pinned from memory, so one upload holds about 7 copies of it: 100 MiB peaks
+ * near 860 MB of RSS, 200 MiB near 1.5 GB. Stream the file before raising this.
  */
-export const MAX_AGENT_FILE_BYTES = 1024 ** 3 // 1 GiB
+export const MAX_AGENT_FILE_BYTES = 100 * 1024 ** 2 // 100 MiB
 
 /**
  * Longest storage POST /upload/agent sells: 10 years. Without a limit, a date
