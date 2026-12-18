@@ -66,6 +66,24 @@ export const getAmountInUSD = (
   return fileSize * duration * rateInUSD
 }
 
+// floor for the agent route price, so tiny files never price at zero
+const AGENT_MIN_PRICE_USD = 0.000001
+
+/**
+ * Price of an upload on the x402 agent route, in USD.
+ * This is the amount the route charges, with a $0.000001 floor.
+ * @param fileSize - file size in bytes
+ * @param rateInUSD - rate per byte per day in USD
+ * @param duration - storage duration in days
+ * @returns price in USD
+ */
+export const getAgentPriceInUSD = (
+  fileSize: number,
+  rateInUSD: number,
+  duration: number,
+): number =>
+  Math.max(getAmountInUSD(fileSize, rateInUSD, duration), AGENT_MIN_PRICE_USD)
+
 /**
  *
  * @param lamports
