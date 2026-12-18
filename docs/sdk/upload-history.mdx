@@ -57,12 +57,11 @@ Each upload in `data` includes:
   depositKey: string;        // Wallet address of the payer
   contentCid: string;        // IPFS content identifier
   durationDays: number;      // Storage duration in days
-  depositAmount: number;     // Payment in lamports
+  depositAmount: number;     // Payment in lamports (micro-USDC if an agent paid with USDC)
   depositSlot: number;
   lastClaimedSlot: number;
   createdAt: string;         // Upload timestamp
   expiresAt?: string;        // When the upload expires
-  userEmail?: string;
   fileName?: string;         // Original filename (or directory name)
   fileType?: string;         // MIME type, or 'directory'
   fileSize?: number;         // Size in bytes
@@ -72,6 +71,8 @@ Each upload in `data` includes:
   transactions?: Transaction[];
 }
 ```
+
+The email given at upload is not returned: anyone can query the history of any address.
 
 ## Complete Example
 
