@@ -5,6 +5,7 @@ import { sha256 } from 'js-sha256'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { getSolPrice } from '../../services/price/sol-price.service.js'
 import { getAmountInLamportsFromUSD } from '../constant.js'
+import { logger } from '../logger.js'
 import { getPricingConfig } from '../pricing.js'
 import { connection, getIdlAndProgramId } from './index.js'
 
@@ -25,8 +26,12 @@ const MIN_QUOTE_SHARE = 0.8
 /** Position of `user` in the accounts of both payment instructions. */
 const USER_ACCOUNT = 3
 
-/** The RPC node does not show the transaction; it may a moment later. */
-export class TransactionNotVisibleError extends Error {}
+/**
+ * The payment can't be checked right now: the RPC node does not show the
+ * transaction yet or does not answer, or there is no SOL price. The client has
+ * already paid, so it must be told to try again rather than that it failed.
+ */
+export class TryAgainError extends Error {}
 
 interface PaymentArgs {
   content_cid: string
@@ -50,13 +55,24 @@ interface SolPayment {
 
 async function getConfirmedTransaction(signature: string) {
   for (let attempt = 1; ; attempt++) {
-    const tx = await connection.getTransaction(signature, {
-      commitment: 'confirmed',
-      maxSupportedTransactionVersion: 0,
-    })
+    const tx = await connection
+      .getTransaction(signature, {
+        commitment: 'confirmed',
+        maxSupportedTransactionVersion: 0,
+      })
+      .catch((err) => {
+        // not tried again here: web3.js already waited and retried a 429
+        logger.error('Could not look up a payment', {
+          signature,
+          err: `${err}`,
+        })
+        throw new TryAgainError('Solana did not answer, try again')
+      })
     if (tx) return tx
     if (attempt === LOOKUP_ATTEMPTS)
-      throw new TransactionNotVisibleError(`${signature} not found`)
+      throw new TryAgainError(
+        'The transaction is not visible on chain yet, try again',
+      )
     await sleep(LOOKUP_INTERVAL_MS)
   }
 }
@@ -74,7 +90,7 @@ async function getConfirmedTransaction(signature: string) {
  * may be an extension only: that is how a wallet pays when its deposit account
  * exists but does not cover the upload (see getDeposit).
  * @returns the payment with its row, or why there is none
- * @throws TransactionNotVisibleError when the node does not show the transaction
+ * @throws TryAgainError when the node does not show the transaction or answer
  */
 export async function findSolPayment<Row extends { depositKey: string }>(
   rows: Row[],
@@ -151,7 +167,9 @@ export async function coversQuote(
     fileSize,
     ratePerBytePerDay,
     days,
-    await getSolPrice(),
+    await getSolPrice().catch(() => {
+      throw new TryAgainError('The SOL price is not available, try again')
+    }),
   )
   return lamports >= quote * MIN_QUOTE_SHARE
 }

@@ -23,7 +23,7 @@ import { getPricingConfig } from '../utils/pricing.js'
 import {
   coversQuote,
   findSolPayment,
-  TransactionNotVisibleError,
+  TryAgainError,
 } from '../utils/solana/deposit-pda.js'
 import { createStorageRenewalTransaction } from './solana.controller.js'
 
@@ -253,10 +253,8 @@ export const confirmStorageRenewal = async (req: Request, res: Response) => {
       ),
     })
   } catch (error) {
-    if (error instanceof TransactionNotVisibleError)
-      return res.status(503).json({
-        message: 'The transaction is not visible on chain yet, try again',
-      })
+    if (error instanceof TryAgainError)
+      return res.status(503).json({ message: error.message })
     logger.error('Error confirming renewal', {
       error: error instanceof Error ? error.message : String(error),
     })

@@ -24,7 +24,7 @@ import {
   daysPaidFor,
   findSolPayment,
   getDeposit,
-  TransactionNotVisibleError,
+  TryAgainError,
 } from '../utils/solana/deposit-pda.js'
 import { gatewayUrl, pinFiles } from '../services/storage/pinata.service.js'
 import {
@@ -711,10 +711,8 @@ export const confirmUpload = async (req: Request, res: Response) => {
       url,
     })
   } catch (err) {
-    if (err instanceof TransactionNotVisibleError)
-      return res.status(503).json({
-        message: 'The transaction is not visible on chain yet, try again',
-      })
+    if (err instanceof TryAgainError)
+      return res.status(503).json({ message: err.message })
     Sentry.captureException(err)
     logger.error('Error confirming upload', {
       error: err instanceof Error ? err.message : String(err),

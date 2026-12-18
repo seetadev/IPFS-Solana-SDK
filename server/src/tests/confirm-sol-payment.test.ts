@@ -206,6 +206,11 @@ describe('confirmUpload', () => {
     expect(sleep).toHaveBeenCalledTimes(2)
   })
 
+  it('answers 503 when the RPC node refuses the lookup', async () => {
+    getTransaction.mockRejectedValue(new Error('429 Too Many Requests'))
+    expectRefused(await call(confirmUpload), 503, /try again/)
+  })
+
   it('answers 503 when the transaction never shows up', async () => {
     getTransaction.mockResolvedValue(null)
     expectRefused(await call(confirmUpload), 503, /try again/)
@@ -368,6 +373,11 @@ describe('confirmStorageRenewal', () => {
   it('refuses a transaction that was already recorded', async () => {
     creditPayment.mockResolvedValue(null)
     expect((await call(confirmStorageRenewal)).statusCode).toBe(409)
+  })
+
+  it('answers 503 when the RPC node refuses the lookup', async () => {
+    getTransaction.mockRejectedValue(new Error('429 Too Many Requests'))
+    expectRefused(await call(confirmStorageRenewal), 503, /try again/)
   })
 
   it('answers 503 when the transaction never shows up', async () => {
