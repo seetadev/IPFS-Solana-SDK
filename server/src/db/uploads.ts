@@ -1,4 +1,15 @@
-import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm'
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import { gatewayUrl } from '../services/storage/pinata.service.js'
 import { PaginationContext } from '../types.js'
@@ -310,6 +321,25 @@ export const getAbandonedPendingUploads = async (
     })
     return null
   }
+}
+
+/**
+ * True when an upload other than `exceptId` still needs the CID pinned. Pending
+ * ones count: they may be paid for but not confirmed yet.
+ */
+export const isCidInUse = async (cid: string, exceptId: number) => {
+  const others = await db
+    .select({ id: uploads.id })
+    .from(uploads)
+    .where(
+      and(
+        eq(uploads.contentCid, cid),
+        ne(uploads.id, exceptId),
+        ne(uploads.deletionStatus, 'deleted'),
+      ),
+    )
+    .limit(1)
+  return others.length > 0
 }
 
 /**

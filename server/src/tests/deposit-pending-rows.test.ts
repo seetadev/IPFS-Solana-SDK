@@ -17,9 +17,13 @@ const CID = 'bafybeig2v4v7xf4xolvf6lw4hz7u7usnl6vlzbhvfobfcirqmsvnwx4x34'
 // 200 kB at 3e-12 USD per byte and day, SOL at 150 USD: 4 lamports a day, rounded up
 const SIZE = 200_000
 
+process.env.RESEND_API_KEY = 'x' // the jobs controller creates its client on import
+
 let rows: Record<string, unknown>[] = []
 const update = jest.fn()
 const insert = jest.fn()
+const remove = jest.fn()
+const unpinCID = jest.fn<(cid: string) => Promise<void>>()
 const getAccountInfo = jest.fn<() => Promise<unknown>>()
 const createDepositTransaction = jest.fn(async () => ['create'])
 const createStorageRenewalTransaction = jest.fn(async () => ['extend'])
@@ -46,12 +50,15 @@ jest.unstable_mockModule('../db/db.js', () => {
         },
       }),
       insert: () => ({ values: async (v: unknown) => insert(v) }),
+      delete: () => ({ where: async () => remove() }),
     },
   }
 })
 jest.unstable_mockModule('../services/storage/pinata.service.js', () => ({
   pinFiles: async () => CID,
+  unpinCID,
   gatewayUrl: () => '',
+  getPinataUsage: jest.fn(),
 }))
 jest.unstable_mockModule('../utils/solana/index.js', () => ({
   connection: { getAccountInfo },
@@ -72,6 +79,9 @@ jest.unstable_mockModule('../controllers/solana.controller.js', () => ({
 }))
 const { deposit, depositUsdFC } = await import(
   '../controllers/upload.controller.js'
+)
+const { deleteAbandonedUploads } = await import(
+  '../controllers/jobs.controller.js'
 )
 
 async function call(
@@ -211,5 +221,22 @@ describe('depositUsdFC', () => {
     )
     expect(update).not.toHaveBeenCalled()
     expect(getAccountInfo).not.toHaveBeenCalled()
+  })
+})
+
+describe('deleteAbandonedUploads', () => {
+  it('keeps an upload that is paid for but not confirmed', async () => {
+    rows = [pending(A)]
+    await onChain(7, 28)
+    expect((await call(deleteAbandonedUploads)).statusCode).toBe(200)
+    expect(unpinCID).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('removes the row but keeps the pin while another row needs it', async () => {
+    rows = [pending(A)] // also what the "other rows" query finds
+    await call(deleteAbandonedUploads)
+    expect(unpinCID).not.toHaveBeenCalled()
+    expect(remove).toHaveBeenCalledTimes(1)
   })
 })
