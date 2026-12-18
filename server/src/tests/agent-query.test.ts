@@ -6,7 +6,7 @@ import express from 'express'
 
 // the middleware reads pricing config through db.ts, which needs a URL at load
 process.env.DATABASE_URL = 'postgresql://u:p@db.test/toju'
-const { parseAgentQuery } = await import(
+const { MAX_AGENT_DURATION_DAYS, parseAgentQuery } = await import(
   '../middlewares/agent-query.middleware.js'
 )
 
@@ -22,6 +22,17 @@ describe('parseAgentQuery', () => {
       size: 100,
       duration: 7,
     })
+  })
+
+  it('accepts the maximum duration and rejects one day more', () => {
+    const max = MAX_AGENT_DURATION_DAYS
+    expect(parseAgentQuery({ size: '100', duration: String(max) })).toEqual({
+      size: 100,
+      duration: max,
+    })
+    expect(parseAgentQuery({ size: '100', duration: String(max + 1) })).toEqual(
+      { message: 'Maximum storage duration is 3650 days' },
+    )
   })
 
   it('accepts positive whole numbers', () => {
@@ -127,6 +138,7 @@ describe('POST /upload/agent', () => {
     ['size=100&duration=abc', DURATION_MESSAGE],
     ['size=100&duration=0', DURATION_MESSAGE],
     ['size=100', DURATION_MESSAGE],
+    ['size=100&duration=3000000', 'Maximum storage duration is 3650 days'],
   ])('answers 400 for %s without asking for payment', async (query, message) => {
     const res = await post(query)
     expect(res.status).toBe(400)

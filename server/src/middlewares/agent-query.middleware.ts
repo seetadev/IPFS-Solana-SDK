@@ -1,6 +1,12 @@
 import type { NextFunction, Request, Response } from 'express'
 import { getPricingConfig } from '../utils/pricing.js'
 
+/**
+ * Longest storage POST /upload/agent sells: 10 years. Without a limit, a date
+ * past year 9999 fails the insert after the file is pinned.
+ */
+export const MAX_AGENT_DURATION_DAYS = 3650
+
 type AgentQuery = { size: number; duration: number } | { message: string }
 
 const positiveInt = (value: unknown) =>
@@ -12,7 +18,8 @@ const positiveInt = (value: unknown) =>
 
 /**
  * Reads `?size` (bytes) and `?duration` (days) of POST /upload/agent.
- * Both must be positive whole numbers, and duration at least `minDurationDays`.
+ * Both must be positive whole numbers, and duration between `minDurationDays`
+ * and MAX_AGENT_DURATION_DAYS.
  * @param minDurationDays - configured minimum duration in days
  * @returns the parsed values, or the message to return with a 400
  */
@@ -29,6 +36,10 @@ export const parseAgentQuery = (
   if (duration < minDurationDays)
     return {
       message: `Minimum storage duration is ${minDurationDays} ${minDurationDays === 1 ? 'day' : 'days'}`,
+    }
+  if (duration > MAX_AGENT_DURATION_DAYS)
+    return {
+      message: `Maximum storage duration is ${MAX_AGENT_DURATION_DAYS} days`,
     }
   return { size, duration }
 }
