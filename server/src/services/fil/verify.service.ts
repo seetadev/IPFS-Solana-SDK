@@ -38,15 +38,13 @@ function getRpcUrl(): string {
 
 interface VerifyTransferArgs {
   transactionHash: string
-  from: string
   to: string
   contractAddress: string
-  expectedAmount: bigint
 }
 
 interface VerifyResult {
-  verified: boolean
-  actualAmount?: bigint
+  /** transfers to `to` in the transaction; empty when it failed or is unknown */
+  transfers: Array<{ from: string; amount: bigint }>
 }
 
 interface RpcReceipt {
@@ -112,9 +110,12 @@ async function waitForReceipt(
   return null
 }
 
+/** lower-case address in an indexed event parameter */
+const topicAddress = (topic = '') => `0x${topic.slice(26)}`.toLowerCase()
+
 /**
- * verify an ERC-20 transfer by reading the transaction receipt directly from
- * the Filecoin EVM RPC. polls until the receipt is available (up to 120s)
+ * find the ERC-20 transfers to `to` in a transaction, by reading its receipt
+ * directly from the Filecoin EVM RPC. polls until the receipt is available (up to 120s)
  * to handle Filecoin's ~30s block times.
  */
 export async function verifyErc20Transfer(
@@ -128,7 +129,7 @@ export async function verifyErc20Transfer(
     logger.warn('USDFC verify: no receipt after timeout', {
       txHash: args.transactionHash,
     })
-    return { verified: false }
+    return { transfers: [] }
   }
 
   if (receipt.status !== '0x1') {
@@ -136,35 +137,25 @@ export async function verifyErc20Transfer(
       txHash: args.transactionHash,
       status: receipt.status,
     })
-    return { verified: false }
+    return { transfers: [] }
   }
 
-  for (const log of receipt.logs) {
-    if (log.topics[0] !== ERC20_TRANSFER_TOPIC) continue
-    if (log.address.toLowerCase() !== args.contractAddress.toLowerCase())
-      continue
+  const transfers = receipt.logs
+    .filter(
+      (log) =>
+        log.topics[0] === ERC20_TRANSFER_TOPIC &&
+        log.address.toLowerCase() === args.contractAddress.toLowerCase() &&
+        topicAddress(log.topics[2]) === args.to.toLowerCase(),
+    )
+    .map((log) => ({
+      from: topicAddress(log.topics[1]),
+      amount: BigInt(log.data),
+    }))
 
-    const logFrom = '0x' + (log.topics[1] || '').slice(26)
-    const logTo = '0x' + (log.topics[2] || '').slice(26)
-
-    if (logFrom.toLowerCase() !== args.from.toLowerCase()) continue
-    if (logTo.toLowerCase() !== args.to.toLowerCase()) continue
-
-    const actualAmount = BigInt(log.data)
-
-    if (actualAmount >= args.expectedAmount) {
-      logger.info('USDFC payment verified', {
-        txHash: args.transactionHash,
-        actualAmount: actualAmount.toString(),
-        expectedAmount: args.expectedAmount.toString(),
-      })
-      return { verified: true, actualAmount }
-    }
-  }
-
-  logger.warn('USDFC verify: no matching transfer event', {
-    txHash: args.transactionHash,
-    logsCount: receipt.logs.length,
-  })
-  return { verified: false }
+  if (transfers.length === 0)
+    logger.warn('USDFC verify: no matching transfer event', {
+      txHash: args.transactionHash,
+      logsCount: receipt.logs.length,
+    })
+  return { transfers }
 }

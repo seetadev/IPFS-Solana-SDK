@@ -102,10 +102,20 @@ describe('Client.estimateStorageCost', () => {
     assert.deepEqual(cost, { usdfc: '0.123457', usd: '0.12' })
   })
 
-  it('throws when the server responds non-OK', async () => {
-    mockFetch(() => json({}, 500))
+  it('throws with the server message and status when the server rejects', async () => {
+    mockFetch(() =>
+      json({ message: 'Minimum storage duration is 7 days' }, 400),
+    )
+    await assert.rejects(client().estimateStorageCost([file(1)], 3), {
+      message:
+        'Failed to get storage cost estimate: Minimum storage duration is 7 days (HTTP 400)',
+    })
+  })
+
+  it('falls back to the fixed message when the body is not JSON', async () => {
+    mockFetch(() => new Response('<html>Bad Gateway</html>', { status: 502 }))
     await assert.rejects(client().estimateStorageCost([file(1)], 30), {
-      message: 'Failed to get storage cost estimate',
+      message: 'Failed to get storage cost estimate (HTTP 502)',
     })
   })
 })
@@ -136,9 +146,10 @@ describe('Client.getUserUploadHistory', () => {
   })
 
   it('throws when the server responds non-OK', async () => {
-    mockFetch(() => json({ message: 'ignored' }, 500))
+    mockFetch(() => json({ message: 'Error fetching upload history' }, 500))
     await assert.rejects(client().getUserUploadHistory(ADDRESS), {
-      message: 'Failed to fetch upload history',
+      message:
+        'Failed to fetch upload history: Error fetching upload history (HTTP 500)',
     })
   })
 })

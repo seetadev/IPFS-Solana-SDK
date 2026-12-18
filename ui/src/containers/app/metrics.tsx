@@ -25,8 +25,6 @@ export const Metrics = () => {
   }
 
   const expiredFiles = files.filter((f) => f.status === 'expired').length
-  const averageCost =
-    stats.totalFiles > 0 ? stats.totalSpent / stats.totalFiles : 0
 
   if (isLoading) {
     return (
@@ -73,7 +71,7 @@ export const Metrics = () => {
     {
       icon: ChartLineIcon,
       label: 'Average Cost',
-      value: `${averageCost.toFixed(6)} SOL`,
+      value: `${stats.averageCost.toFixed(6)} SOL`,
       subValue: 'per file',
       color: 'var(--primary-500)',
       bgColor: 'rgba(249, 115, 22, 0.1)',
@@ -307,7 +305,7 @@ export const Metrics = () => {
                 fontWeight="var(--font-weight-semibold)"
                 color="var(--text-inverse)"
               >
-                {averageCost.toFixed(6)} SOL
+                {stats.averageCost.toFixed(6)} SOL
               </Text>
             </Box>
 

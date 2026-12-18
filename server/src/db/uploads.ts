@@ -1,10 +1,24 @@
-import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm'
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import { gatewayUrl } from '../services/storage/pinata.service.js'
 import { PaginationContext } from '../types.js'
-import { getNewStorageExpirationDate } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
+import { publicUpload } from '../utils/public-upload.js'
 import { db } from './db.js'
-import { transaction, uploads } from './schema.js'
+import { AWAITING_CAR, IMPORTING_CAR, transaction, uploads } from './schema.js'
 
 type TransactionData = {
   depositId: number
@@ -13,6 +27,8 @@ type TransactionData = {
   transactionType: 'initial_deposit' | 'renewal'
   amountInLamports: number
   durationDays: number
+  paymentChain: 'sol' | 'fil'
+  paymentToken: 'SOL' | 'USDFC'
 }
 
 /**
@@ -62,7 +78,7 @@ export const getUserHistory = async (
       `${ctx?.baseUrl}${ctx?.path}?userAddress=${userAddress}&page=${p}&limit=${limit}&chain=${chain}`
 
     const records = data.map((record) => ({
-      ...record,
+      ...publicUpload(record),
       url: gatewayUrl(
         record.contentCid,
         record.fileType === 'directory'
@@ -231,56 +247,29 @@ export const batchUpdateWarningSentAt = async (depositIds: number[]) => {
   }
 }
 
+/** Every paid upload of a CID: several wallets can pay for the same file. */
+export const getConfirmedUploads = (cid: string) =>
+  db
+    .select()
+    .from(uploads)
+    .where(and(eq(uploads.contentCid, cid), isNotNull(uploads.transactionHash)))
+    .orderBy(uploads.id)
+
 /**
- *
- * @param cid - CID of the upload/deposit to renew
- * @param duration - Number of additional days to extend storage for.
- * @returns Updated uplaod information
+ * What a renewal changes on an upload, for creditPayment. Relative to the
+ * stored values, so renewals confirmed at the same time both count.
  */
-export const renewStorageDuration = async (cid: string, duration: number) => {
-  try {
-    const existingUpload = await db
-      .select()
-      .from(uploads)
-      .where(eq(uploads.contentCid, cid))
-      .limit(1)
-
-    if (!existingUpload || existingUpload.length === 0) {
-      logger.warn('File upload with CID does not exist', { cid })
-      return null
-    }
-
-    const deposit = existingUpload[0]
-
-    const newStorageExpirationDate = getNewStorageExpirationDate(
-      deposit.expiresAt ?? '',
-      duration,
-    )
-
-    const newDuration = deposit.durationDays + duration
-    const deposits = await db
-      .update(uploads)
-      .set({
-        durationDays: newDuration,
-        deletionStatus: 'active',
-        warningSentAt: null,
-        expiresAt: newStorageExpirationDate,
-      })
-      .where(eq(uploads.contentCid, cid))
-      .returning()
-
-    return deposits[0] || null
-  } catch (error) {
-    logger.error('Failed to renew storage duration', {
-      error: error instanceof Error ? error.message : String(error),
-    })
-    return null
-  }
-}
+export const extendBy = (days: number) => ({
+  durationDays: sql`${uploads.durationDays} + ${days}::int`,
+  expiresAt: sql`greatest(${uploads.expiresAt}, (now() at time zone 'utc')::date) + ${days}::int`,
+  deletionStatus: 'active',
+  warningSentAt: null,
+})
 
 /**
  * Find pending uploads older than the given age in hours.
- * These are files pinned to Pinata but never paid for — safe to unpin and remove.
+ * Most are files pinned to Pinata but never paid for. Check for a payment before
+ * removing one: it may be paid for and not confirmed, or waiting for its file.
  * @param abandonedAfterHowManyHours - Age threshold in hours (default: 24)
  */
 export const getAbandonedPendingUploads = async (
@@ -296,7 +285,11 @@ export const getAbandonedPendingUploads = async (
       .from(uploads)
       .where(
         and(
-          eq(uploads.deletionStatus, 'pending'),
+          inArray(uploads.deletionStatus, [
+            'pending',
+            AWAITING_CAR,
+            IMPORTING_CAR,
+          ]),
           isNull(uploads.transactionHash),
           lt(uploads.createdAt, cutoff),
         ),
@@ -312,66 +305,77 @@ export const getAbandonedPendingUploads = async (
 }
 
 /**
- * Save a transaction for an upload
+ * True when an upload other than `exceptId` still needs the CID pinned. Pending
+ * ones count: they may be paid for but not confirmed yet. One that still waits
+ * for its file does not: it has pinned nothing.
  */
-export const saveTransaction = async (data: TransactionData) => {
-  try {
-    const result = await db
-      .insert(transaction)
-      .values({
-        depositId: data.depositId,
-        contentCid: data.contentCid,
-        transactionHash: data.transactionHash,
-        transactionType: data.transactionType,
-        amountInLamports: data.amountInLamports,
-        durationDays: data.durationDays,
-      })
-      .returning()
-
-    return result[0] || null
-  } catch (err) {
-    logger.error('Error saving transaction', {
-      error: err instanceof Error ? err.message : String(err),
-    })
-    return null
-  }
+export const isCidInUse = async (cid: string, exceptId: number) => {
+  const others = await db
+    .select({ id: uploads.id })
+    .from(uploads)
+    .where(
+      and(
+        eq(uploads.contentCid, cid),
+        ne(uploads.id, exceptId),
+        notInArray(uploads.deletionStatus, ['deleted', AWAITING_CAR]),
+      ),
+    )
+    .limit(1)
+  return others.length > 0
 }
 
 /**
- * Get all transactions for an upload (by deposit ID)
- * Internal helper used by getTransactionsForCID
+ * Records a payment and applies it to its upload in one statement, so neither
+ * happens without the other. The unique transaction hash makes a payment count
+ * once, however often or concurrently it is confirmed.
+ *
+ * @returns the updated upload, or null when the hash was already recorded
  */
-const getUploadTransactions = async (depositId: number) => {
-  try {
-    const transactions = await db
-      .select()
-      .from(transaction)
-      .where(eq(transaction.depositId, depositId))
-      .orderBy(transaction.createdAt)
+export const creditPayment = async (
+  payment: TransactionData,
+  set: PgUpdateSetSource<typeof uploads>,
+) => {
+  const recorded = db
+    .$with('recorded')
+    .as(
+      db
+        .insert(transaction)
+        .values(payment)
+        .onConflictDoNothing({ target: transaction.transactionHash })
+        .returning({ depositId: transaction.depositId }),
+    )
+  const [upload] = await db
+    .with(recorded)
+    .update(uploads)
+    .set(set)
+    .where(inArray(uploads.id, db.select().from(recorded)))
+    .returning()
 
-    return transactions
-  } catch (err) {
-    logger.error('Error getting upload transactions', {
-      error: err instanceof Error ? err.message : String(err),
-    })
-    return null
-  }
+  return upload ?? null
 }
 
 /**
- * Get all transactions for a specific CID
+ * Get all transactions for a specific CID, of every upload of it
  */
 export const getTransactionsForCID = async (cid: string) => {
   try {
-    const deposit = await db
-      .select()
+    const deposits = await db
+      .select({ id: uploads.id })
       .from(uploads)
       .where(eq(uploads.contentCid, cid))
-      .limit(1)
 
-    if (!deposit || deposit.length === 0) return null
+    if (deposits.length === 0) return null
 
-    return await getUploadTransactions(deposit[0].id)
+    return await db
+      .select()
+      .from(transaction)
+      .where(
+        inArray(
+          transaction.depositId,
+          deposits.map(({ id }) => id),
+        ),
+      )
+      .orderBy(transaction.createdAt, transaction.id)
   } catch (err) {
     logger.error('Error getting transactions for CID', {
       error: err instanceof Error ? err.message : String(err),

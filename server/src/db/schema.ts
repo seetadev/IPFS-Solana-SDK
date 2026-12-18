@@ -36,7 +36,8 @@ export const uploads = pgTable('uploads', {
   fileType: varchar('file_type', { length: 100 }),
   fileSize: bigint('file_size', { mode: 'number' }),
   transactionHash: varchar('transaction_hash', { length: 255 }),
-  // this could be of type (value) 'active' | 'warned' | 'deleted'
+  // 'pending' (pinned, not paid) | 'awaiting_car' (quoted, file not received) |
+  // 'importing_car' (paid, Pinata is importing the file) | 'active' | 'warned' | 'deleted'
   deletionStatus: varchar('deletion_status', { length: 20 })
     .notNull()
     .default('active'),
@@ -44,6 +45,15 @@ export const uploads = pgTable('uploads', {
   paymentChain: varchar('payment_chain', { length: 10 }).default('sol'),
   paymentToken: varchar('payment_token', { length: 10 }).default('SOL'),
 })
+
+/**
+ * States of a pay-first upload before its file is known to be pinned. Such an
+ * upload must not be confirmed by its payment alone.
+ */
+export const AWAITING_CAR = 'awaiting_car'
+export const IMPORTING_CAR = 'importing_car'
+export const isUnpinned = (row: { deletionStatus: string }) =>
+  row.deletionStatus === AWAITING_CAR || row.deletionStatus === IMPORTING_CAR
 
 export const transaction = pgTable('transaction', {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),

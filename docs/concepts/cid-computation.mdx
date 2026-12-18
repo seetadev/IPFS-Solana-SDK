@@ -146,9 +146,11 @@ Because we pin files to IPFS before building the deposit, the CID in the on-chai
 // Original upload: CID "bafyabc...", expires in 30 days
 
 // Later, renew storage for same CID
-await renewStorageDuration({
+await client.renewStorageDuration({
   cid: "bafyabc...",  // Find deposit by CID
-  additionalDays: 30,
+  duration: 30,       // additional days
+  payer: publicKey,
+  signTransaction,
 });
 
 // Database lookup: WHERE contentCid = "bafyabc..."

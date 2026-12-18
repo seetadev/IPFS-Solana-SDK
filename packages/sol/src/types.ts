@@ -39,7 +39,10 @@ export interface UploadResult {
   message?: string
   /** similar to message above  but for error cases. can extrapoloate this later */
   error?: string
-  /** signature of the succesful transaction */
+  /**
+   * signature of the transaction. When `success` is false and this is set, the
+   * payment was sent and may have gone through: do not pay again.
+   */
   signature: Signature
   /** status of the request. successful or not. */
   success: boolean
@@ -103,6 +106,8 @@ export interface OnChainDeposit {
 }
 
 export interface DepositResult extends Pick<UploadResult, 'message' | 'error'> {
+  /** with `payFirst`: the payment already made for this file, instead of instructions */
+  transactionHash?: string
   /** CID of the stored item */
   cid: string
   /** transaction instruction */
@@ -150,6 +155,20 @@ export interface CreateDepositArgs
   userEmail?: string
   /** Original directory name from browser (webkitRelativePath) for multi-file uploads */
   directoryName?: string
+  /**
+   * Build the CID and CAR in the browser, pay the deposit, then upload the CAR.
+   * The server pins only after it finds the deposit on chain. Default false
+   * (the file is sent to /upload/deposit and pinned before payment).
+   */
+  payFirst?: boolean
+}
+
+/** Arguments for finishing a paid `payFirst` upload */
+export interface ResumeUploadParams {
+  /** The same file(s) that were paid for, with the same names */
+  file: File[]
+  /** Signature of the deposit transaction */
+  signature: string
 }
 
 /** Arguments for renewing storage duration */
@@ -159,6 +178,16 @@ export interface StorageRenewalParams
   cid: string
   /** Duration in days to extend storage */
   duration: number
+}
+
+/** Arguments for recording a renewal that was already paid */
+export interface ConfirmRenewalParams {
+  /** Content identifier of the renewed data */
+  cid: string
+  /** Duration in days that was paid for */
+  duration: number
+  /** Signature of the renewal transaction */
+  signature: string
 }
 
 /** Internal arguments for renewStorageTxn */

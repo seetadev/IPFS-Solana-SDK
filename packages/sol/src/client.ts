@@ -1,16 +1,23 @@
 import { Connection, PublicKey } from '@solana/web3.js'
 import {
   DAY_TIME_IN_SECONDS,
+  ENDPOINTS,
+  getClusterFromRpc,
   getEndpointForRpc,
   ONE_BILLION_LAMPORTS,
 } from './constants'
+import { responseError } from './errors'
 import {
+  confirmRenewalTxn,
   createDepositTxn,
   getStorageRenewalCost,
   renewStorageTxn,
+  resumeUploadTxn,
 } from './payment'
 import {
+  ConfirmRenewalParams,
   CreateDepositArgs,
+  ResumeUploadParams,
   StorageRenewalCost,
   StorageRenewalParams,
   UploadResult,
@@ -33,10 +40,64 @@ export function getRpcUrl(env: Environment): string {
     case Environment.devnet:
       return 'https://api.devnet.solana.com'
     case Environment.local:
-      return 'http://localhost:5040'
+      return 'http://127.0.0.1:8899'
     default:
       throw new Error(`Unsupported environment: ${env}`)
   }
+}
+
+function getApiForEnvironment(env: Environment): string | undefined {
+  switch (env) {
+    case Environment.mainnet:
+      return ENDPOINTS.production
+    case Environment.testnet:
+    case Environment.devnet:
+      return ENDPOINTS.staging
+    case Environment.local:
+      return ENDPOINTS.local
+    default:
+      return undefined
+  }
+}
+
+const DEVNET_UNSUPPORTED =
+  '@toju.network/sol: devnet is not supported, use Environment.testnet'
+
+const warned = new Set<string>()
+
+// `useUpload` builds a client on every React render, so warn once per message
+function warnOnce(message: string) {
+  if (warned.has(message)) return
+  warned.add(message)
+  console.warn(`@toju.network/sol: ${message}`)
+}
+
+/**
+ * Picks the toju API: explicit `endpoint`, then the cluster named in the RPC
+ * URL (transactions go there, so the API has to match), then `environment`,
+ * then production.
+ */
+function resolveApiEndpoint(options: ClientOptions, rpcUrl: string): string {
+  const { endpoint, environment } = options
+  if (endpoint) return endpoint
+
+  const cluster = getClusterFromRpc(rpcUrl)
+  if (cluster) {
+    const api = getEndpointForRpc(rpcUrl)
+    if (environment && environment !== cluster)
+      warnOnce(
+        `environment is "${environment}" but rpcUrl points to "${cluster}". Transactions go to ${cluster}, so the API for it is used (${api}). Make the two match, or pass \`endpoint\` to choose the API.`,
+      )
+    return api
+  }
+
+  const fromEnvironment = getApiForEnvironment(environment)
+  if (fromEnvironment) return fromEnvironment
+  const api = getEndpointForRpc(rpcUrl)
+  warnOnce(
+    `no known environment was given and rpcUrl names no cluster, so the API was guessed (${api}). Pass \`environment\` or \`endpoint\`.`,
+  )
+  return api
 }
 
 export interface ClientOptions {
@@ -51,7 +112,7 @@ export interface ClientOptions {
 export interface UploadParams
   extends Pick<
     CreateDepositArgs,
-    'signTransaction' | 'userEmail' | 'directoryName'
+    'signTransaction' | 'userEmail' | 'directoryName' | 'payFirst'
   > {
   /** Wallet public key of the payer */
   payer: PublicKey
@@ -72,10 +133,18 @@ export type DepositParams = UploadParams
 export class Client {
   private rpcUrl: string
   private apiEndpoint: string
+  /**
+   * The toju program is deployed on mainnet and testnet only, and the hosted
+   * APIs run against those, so a devnet payment can never land.
+   */
+  private isUnsupportedDevnet: boolean
 
   constructor(options: ClientOptions) {
     this.rpcUrl = options.rpcUrl || getRpcUrl(options.environment)
-    this.apiEndpoint = options.endpoint || getEndpointForRpc(this.rpcUrl)
+    this.apiEndpoint = resolveApiEndpoint(options, this.rpcUrl)
+    const cluster = getClusterFromRpc(this.rpcUrl) ?? options.environment
+    this.isUnsupportedDevnet =
+      cluster === Environment.devnet && !options.endpoint
   }
 
   /**
@@ -106,7 +175,17 @@ export class Client {
     signTransaction,
     userEmail,
     directoryName,
+    payFirst,
   }: UploadParams): Promise<UploadResult> {
+    if (this.isUnsupportedDevnet)
+      return {
+        success: false,
+        error: DEVNET_UNSUPPORTED,
+        signature: '' as UploadResult['signature'],
+        cid: '',
+        url: '',
+      }
+
     console.log('Creating deposit transaction with environment:', this.rpcUrl)
     // HTTP-only connection because proxies don't support WebSocket)
     // and disable WebSocket
@@ -126,9 +205,27 @@ export class Client {
         signTransaction,
         userEmail,
         directoryName,
+        payFirst,
       },
       this.apiEndpoint,
     )
+  }
+
+  /**
+   * Finishes a `payFirst` upload that was already paid, without a new payment.
+   * Use it when `createDeposit({ payFirst: true })` returns `success: false`
+   * together with a `signature`. Calling `createDeposit` again with the same
+   * files also works: it finds the payment on chain.
+   *
+   * @example
+   * const result = await client.createDeposit({ file, payFirst: true, ...rest })
+   * if (!result.success && result.signature)
+   *   await client.resumeUpload({ file, signature: result.signature })
+   *
+   * @throws {PaymentNotRecordedError} when the upload is still not finished
+   */
+  async resumeUpload(params: ResumeUploadParams): Promise<UploadResult> {
+    return await resumeUploadTxn(params, this.apiEndpoint)
   }
 
   /**
@@ -144,7 +241,8 @@ export class Client {
       `${this.apiEndpoint}/pricing/quote?size=${fileSizeInBytes}&duration=${durationInDays}`,
     )
 
-    if (!response.ok) throw new Error('Failed to get storage cost estimate')
+    if (!response.ok)
+      throw await responseError(response, 'Failed to get storage cost estimate')
 
     const { quote } = await response.json()
     const totalLamports = quote.totalCost
@@ -202,6 +300,8 @@ export class Client {
    * });
    *
    * @returns {Promise<UploadResult>} Result of the renewal transaction
+   * @throws {PaymentNotRecordedError} when the payment was sent but may not be
+   *   recorded. Retry with {@link Client.confirmRenewal}, not a new renewal.
    */
   async renewStorageDuration({
     cid,
@@ -209,6 +309,8 @@ export class Client {
     payer,
     signTransaction,
   }: StorageRenewalParams): Promise<UploadResult> {
+    if (this.isUnsupportedDevnet) throw new Error(DEVNET_UNSUPPORTED)
+
     const connection = new Connection(this.rpcUrl, {
       commitment: 'confirmed',
       wsEndpoint: '',
@@ -228,6 +330,22 @@ export class Client {
   }
 
   /**
+   * Records a renewal that was already paid, without a new payment. Use it when
+   * `renewStorageDuration` throws a `PaymentNotRecordedError`.
+   *
+   * @example
+   * try {
+   *   await client.renewStorageDuration({ cid, duration, payer, signTransaction })
+   * } catch (err) {
+   *   if (!(err instanceof PaymentNotRecordedError)) throw err
+   *   await client.confirmRenewal({ cid, duration, signature: err.signature })
+   * }
+   */
+  async confirmRenewal(params: ConfirmRenewalParams): Promise<UploadResult> {
+    return await confirmRenewalTxn(params, this.apiEndpoint)
+  }
+
+  /**
    * Gets the current SOL/USD price
    *
    * @example
@@ -238,7 +356,8 @@ export class Client {
    */
   async getSolPrice(): Promise<number> {
     const request = await fetch(`${this.apiEndpoint}/pricing/sol`)
-    if (!request.ok) throw new Error("Couldn't fetch SOL price")
+    if (!request.ok)
+      throw await responseError(request, "Couldn't fetch SOL price")
     const data = await request.json()
     return data.price
   }
