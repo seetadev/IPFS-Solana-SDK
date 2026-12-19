@@ -28,6 +28,11 @@ import {
 } from '../utils/solana/deposit-pda.js'
 import { createStorageRenewalTransaction } from './solana.controller.js'
 
+// an agent upload is paid with USDC over x402, so it has no deposit account
+// for the program to extend
+const AGENT_UPLOAD_RENEWAL =
+  'This upload was paid for with USDC by an agent and cannot be renewed with SOL'
+
 /**
  * Get what it'll cost for a storage renewal
  */
@@ -87,6 +92,9 @@ export const getStorageRenewalCost = async (req: Request, res: Response) => {
       })
     }
 
+    if (deposit.paymentToken === 'USDC')
+      return res.status(400).json({ message: AGENT_UPLOAD_RENEWAL })
+
     const solPrice = await getSolPrice()
     const totalLamports = getAmountInLamportsFromUSD(
       fileSizeInBytes,
@@ -142,6 +150,9 @@ export const renewStorage = async (req: Request, res: Response) => {
           "You can't renew storage for an upload that has already been removed on IPFS",
       })
     }
+
+    if (deposit.paymentToken === 'USDC')
+      return res.status(400).json({ message: AGENT_UPLOAD_RENEWAL })
 
     const days = parseInt(duration, 10)
     const { ratePerBytePerDay } = await getPricingConfig()

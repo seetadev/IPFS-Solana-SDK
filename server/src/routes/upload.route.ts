@@ -35,8 +35,8 @@ export const uploadsRouter = express.Router()
 // reject a bad size or duration before the payment gate prices it
 uploadsRouter.post('/agent', validateAgentQuery)
 
-// x402 payment gate — applies only to POST /agent, passes through all other routes
-if (agentPaymentMiddleware) uploadsRouter.use(agentPaymentMiddleware)
+// x402 payment gate
+if (agentPaymentMiddleware) uploadsRouter.post('/agent', agentPaymentMiddleware)
 
 uploadsRouter.post(
   '/deposit',
