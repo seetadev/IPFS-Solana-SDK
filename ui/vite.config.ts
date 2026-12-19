@@ -19,6 +19,10 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // demo branch: the SDK from this repo, not the published 1.0.0
+      '@toju.network/sol': fileURLToPath(
+        new URL('../packages/sol/dist/index.js', import.meta.url),
+      ),
     },
   },
   define: {
