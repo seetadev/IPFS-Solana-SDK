@@ -49,8 +49,9 @@ const getNetworkFromEnv = (networkString?: string): WalletAdapterNetwork => {
     case 'mainnet-beta':
       return WalletAdapterNetwork.Mainnet
     case 'testnet':
-    case 'devnet':
       return WalletAdapterNetwork.Testnet
+    case 'devnet':
+      return WalletAdapterNetwork.Devnet
     default:
       return NETWORK
   }
@@ -62,6 +63,8 @@ const getEnvironment = (network: WalletAdapterNetwork): Environment => {
       return 'mainnet-beta' as Environment
     case WalletAdapterNetwork.Testnet:
       return 'testnet' as Environment
+    case WalletAdapterNetwork.Devnet:
+      return 'devnet' as Environment
     default:
       return 'local' as Environment
   }

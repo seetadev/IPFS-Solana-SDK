@@ -1,5 +1,5 @@
 import { useAuthContext } from '@/hooks/context'
-import { IS_DEV } from '@/lib/utils'
+import { API_URL } from '@/lib/utils'
 import { Environment, useUpload as useFilUpload } from '@toju.network/fil'
 import { useDeposit } from '@toju.network/sol'
 import { useEffect, useState } from 'react'
@@ -41,7 +41,7 @@ const createCacheKey = (
 
 export const useStorageCost = (files: Array<File>, durationDays: number) => {
   const { network } = useAuthContext()
-  const client = useDeposit(network, IS_DEV)
+  const client = useDeposit(network, API_URL)
   const duration = useDebouncedDuration(durationDays)
 
   const key = createCacheKey('storage-cost', files, duration, [String(network)])
@@ -71,10 +71,7 @@ export const useUsdfcStorageCost = (
   durationDays: number,
 ) => {
   const environment = getFilEnvironment()
-  const client = useFilUpload(
-    environment,
-    IS_DEV ? import.meta.env.VITE_API_URL : undefined,
-  )
+  const client = useFilUpload(environment, API_URL as string)
   const duration = useDebouncedDuration(durationDays)
   const key = createCacheKey('usdfc-storage-cost', files, duration)
 

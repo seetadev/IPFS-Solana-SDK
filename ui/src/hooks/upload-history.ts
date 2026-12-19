@@ -1,6 +1,6 @@
 import { useAuthContext, useChainContext } from '@/hooks/context'
 import type { DashboardStats, UploadedFile } from '@/lib/types'
-import { IS_DEV } from '@/lib/utils'
+import { API_URL } from '@/lib/utils'
 import {
   Environment as FilEnvironment,
   useUpload as useFilDeposit,
@@ -25,12 +25,12 @@ export function useUploadHistory() {
 
   const currentUserAddress = selectedChain === 'sol' ? solAddress : filAddress
 
-  const solClient = useSolUpload(network)
+  const solClient = useSolUpload(network, API_URL)
   const filClient = useFilDeposit(
     import.meta.env.VITE_FILECOIN_NETWORK === 'mainnet'
       ? FilEnvironment.mainnet
       : FilEnvironment.calibration,
-    IS_DEV ? import.meta.env.VITE_API_URL : (undefined as any),
+    API_URL as any,
   )
 
   const client = selectedChain === 'sol' ? solClient : filClient

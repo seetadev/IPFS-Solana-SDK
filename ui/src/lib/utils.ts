@@ -11,6 +11,10 @@ export const formatSOL = (amount: number): string => {
 export const IS_DEV =
   process.env.NODE_ENV === 'development' ? 'http://localhost:5040' : undefined
 
+/** API of this deployment; undefined lets the SDK pick it from the network */
+export const API_URL: string | undefined =
+  import.meta.env.VITE_API_URL || IS_DEV
+
 /**
  * Format USD amount for display
  */

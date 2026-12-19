@@ -132,7 +132,7 @@ export const Upload = () => {
     ? rpcUrl!
     : configuredNetwork === 'mainnet-beta'
       ? 'https://api.mainnet-beta.solana.com'
-      : 'https://api.testnet.solana.com'
+      : `https://api.${configuredNetwork}.solana.com`
 
   const { latency, checkConnection } = useConnectionCheck({
     apiEndpoint,
