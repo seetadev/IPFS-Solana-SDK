@@ -3,7 +3,10 @@ import multer from 'multer'
 import * as agentController from '../controllers/agent.controller.js'
 import * as uploadsController from '../controllers/upload.controller.js'
 import { validateAgentQuery } from '../middlewares/agent-query.middleware.js'
-import { uploadLimiter } from '../middlewares/rate-limit.middleware.js'
+import {
+  depositLimiter,
+  uploadLimiter,
+} from '../middlewares/rate-limit.middleware.js'
 import { agentPaymentMiddleware } from '../middlewares/x402.middleware.js'
 
 const upload = multer()
@@ -40,11 +43,13 @@ if (agentPaymentMiddleware) uploadsRouter.post('/agent', agentPaymentMiddleware)
 
 uploadsRouter.post(
   '/deposit',
+  depositLimiter,
   upload.fields([{ name: 'file' }]),
   uploadsController.deposit,
 )
 uploadsRouter.post(
   '/deposit-usdfc',
+  depositLimiter,
   upload.fields([{ name: 'file' }]),
   uploadsController.depositUsdFC,
 )
