@@ -6,6 +6,7 @@ import {
   getEndpointForRpc,
   ONE_BILLION_LAMPORTS,
 } from './constants'
+import { responseError } from './errors'
 import {
   createDepositTxn,
   getStorageRenewalCost,
@@ -217,7 +218,8 @@ export class Client {
       `${this.apiEndpoint}/pricing/quote?size=${fileSizeInBytes}&duration=${durationInDays}`,
     )
 
-    if (!response.ok) throw new Error('Failed to get storage cost estimate')
+    if (!response.ok)
+      throw await responseError(response, 'Failed to get storage cost estimate')
 
     const { quote } = await response.json()
     const totalLamports = quote.totalCost
@@ -313,7 +315,8 @@ export class Client {
    */
   async getSolPrice(): Promise<number> {
     const request = await fetch(`${this.apiEndpoint}/pricing/sol`)
-    if (!request.ok) throw new Error("Couldn't fetch SOL price")
+    if (!request.ok)
+      throw await responseError(request, "Couldn't fetch SOL price")
     const data = await request.json()
     return data.price
   }
