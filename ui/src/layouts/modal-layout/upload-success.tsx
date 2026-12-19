@@ -150,7 +150,7 @@ export const UploadSuccess = ({
                 fontWeight="var(--font-weight-medium)"
               >
                 {uploadInfo.paymentChain === 'sol'
-                  ? `${formatSOL(uploadInfo.costInSOL)} SOL`
+                  ? formatSOL(uploadInfo.costInSOL)
                   : `${formatUSD(uploadInfo.costInUSDFC)} USDFC`}
               </Text>
               {uploadInfo.paymentChain === 'sol' && (
