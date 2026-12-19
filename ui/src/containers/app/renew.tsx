@@ -572,7 +572,7 @@ export const Renew = () => {
         borderRadius="var(--radius-lg)"
         transition="all 0.2s ease"
         _hover={{
-          bg: 'var(--white)',
+          bg: 'white',
           transform:
             state === 'uploading' || !renewalCost || hasInsufficientBalance
               ? 'none'
