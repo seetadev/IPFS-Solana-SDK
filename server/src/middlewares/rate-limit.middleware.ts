@@ -2,8 +2,18 @@ import rateLimit from 'express-rate-limit'
 
 export const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  // demo branch: an audience behind one office address shares this limit
-  max: 2000,
+  // raised on the demo services, where an audience can share one address
+  max: Number(process.env.API_RATE_LIMIT) || 100,
+  message: { message: 'Too many requests, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+
+// deposit routes buffer whole files before any payment, so they keep the
+// original limit even though apiLimiter is raised
+export const depositLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
   message: { message: 'Too many requests, please try again later' },
   standardHeaders: true,
   legacyHeaders: false,
