@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import * as Sentry from '@sentry/node'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
 import { uploads } from '../db/schema.js'
+import { parseAgentQuery } from '../middlewares/agent-query.middleware.js'
 import { pinFiles } from '../services/storage/pinata.service.js'
 import {
   chainFromNetwork,
@@ -11,8 +12,7 @@ import {
   PENDING_TX_PREFIX,
   UPLOAD_REF_HEADER,
 } from '../services/x402/settlement.service.js'
-import { computeCID } from '../utils/compute-cid.js'
-import { getAmountInUSD } from '../utils/constant.js'
+import { getAgentPriceInMicroUsdc } from '../utils/constant.js'
 import { getExpiryDate } from '../utils/functions.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
@@ -35,39 +35,22 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     const file = req.file
     if (!file) return res.status(400).json({ message: 'No file uploaded' })
 
-    const size = parseInt(req.query.size as string, 10)
-    const duration = parseInt(req.query.duration as string, 10)
+    const query = parseAgentQuery(req.query)
+    if ('message' in query)
+      return res.status(400).json({ message: query.message })
+    const { size, duration } = query
 
-    if (Number.isNaN(size) || size <= 0)
+    // the price was computed from size; the route stops larger files, this
+    // stops smaller ones (no settlement happens on a 400)
+    if (file.size !== size)
       return res.status(400).json({
-        message: '"size" query param is required (file size in bytes)',
+        message: `"size" is ${size} but the uploaded file is ${file.size} bytes`,
       })
 
-    if (Number.isNaN(duration) || duration <= 0)
-      return res
-        .status(400)
-        .json({ message: '"duration" query param is required (days)' })
-
-    const fileMap: Record<string, Uint8Array> = {
-      [file.originalname]: new Uint8Array(file.buffer),
-    }
-
-    const computedCID = await computeCID(fileMap)
-
-    const existing = await db
-      .select()
-      .from(uploads)
-      .where(eq(uploads.contentCid, computedCID))
-      .limit(1)
-
-    if (existing.length > 0 && existing[0].transactionHash)
-      return res.status(409).json({
-        message: 'This file has already been uploaded',
-        cid: existing[0].contentCid,
-        expiresAt: existing[0].expiresAt,
-      })
-
-    const pinnedCID = await pinFiles(
+    // The CID comes from Pinata: it splits files differently than we would, so a
+    // CID computed here is a dead link for larger files. Pinning a file that is
+    // already stored changes nothing.
+    const cid = await pinFiles(
       {
         [file.originalname]: {
           buffer: new Uint8Array(file.buffer),
@@ -77,10 +60,19 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
       file.originalname,
     )
 
-    if (pinnedCID !== computedCID)
-      logger.warn('CID mismatch between pre-computed and pinned', {
-        computed: computedCID,
-        pinned: pinnedCID,
+    const existing = await db
+      .select()
+      .from(uploads)
+      .where(
+        and(eq(uploads.contentCid, cid), isNotNull(uploads.transactionHash)),
+      )
+      .limit(1)
+
+    if (existing.length > 0)
+      return res.status(409).json({
+        message: 'This file has already been uploaded',
+        cid: existing[0].contentCid,
+        expiresAt: existing[0].expiresAt,
       })
 
     // placeholders until settlement: the x402 onAfterSettle hook replaces
@@ -97,19 +89,18 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     // unique per request, so settlement updates this row and no other
     const transactionHash = `${PENDING_TX_PREFIX}${randomUUID()}`
 
-    // USDC has 6 decimals. store amount in micro-USDC (same unit as USDC atomic units).
-    // apply the same $0.000001 floor the x402 middleware uses.
+    // micro-USDC, the same amount the x402 middleware charged
     const { ratePerBytePerDay } = await getPricingConfig()
-    const costUSD = Math.max(
-      getAmountInUSD(size, ratePerBytePerDay, duration),
-      0.000001,
+    const depositAmount = getAgentPriceInMicroUsdc(
+      size,
+      ratePerBytePerDay,
+      duration,
     )
-    const depositAmount = Math.ceil(costUSD * 1_000_000)
 
     const depositItem: typeof uploads.$inferInsert = {
       depositAmount,
       durationDays: duration,
-      contentCid: computedCID,
+      contentCid: cid,
       depositKey: payerAddress,
       depositSlot: 1,
       lastClaimedSlot: 1,
@@ -129,16 +120,15 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     await db.insert(uploads).values(depositItem)
 
     logger.info('Agent upload complete', {
-      cid: computedCID,
+      cid,
       fileSize: file.size,
       duration,
       payerAddress,
-      costUSD,
       depositAmount,
     })
 
     Sentry.setContext('agent-upload', {
-      cid: computedCID,
+      cid,
       fileSize: file.size,
       duration,
       paymentChain,
@@ -148,7 +138,7 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
 
     res.setHeader(UPLOAD_REF_HEADER, transactionHash)
     return res.status(200).json({
-      cid: computedCID,
+      cid,
       expiresAt,
       fileName: file.originalname,
       fileSize: file.size,

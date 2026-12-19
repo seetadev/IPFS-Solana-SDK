@@ -9,6 +9,14 @@ import { useUpload as useSolUpload } from '@toju.network/sol'
 import useSWR from 'swr'
 import { useConnection } from 'wagmi'
 
+// depositAmount is stored in each token's smallest unit. an agent can pay USDC
+// on Solana, so a 'sol' history can hold USDC rows
+const TOKEN_DECIMALS: Record<UploadedFile['token'], number> = {
+  SOL: 9,
+  USDFC: 18,
+  USDC: 6,
+}
+
 export function useUploadHistory() {
   const { user: solAddress, network } = useAuthContext()
   const { address: filAddress } = useConnection()
@@ -47,6 +55,7 @@ export function useUploadHistory() {
             totalFiles: 0,
             totalStorage: 0,
             totalSpent: 0,
+            averageCost: 0,
             activeFiles: 0,
           },
         }
@@ -67,6 +76,8 @@ export function useUploadHistory() {
             }
           }
 
+          const token: UploadedFile['token'] = deposit.paymentToken ?? 'SOL'
+
           return {
             id: deposit.id.toString(),
             cid: deposit.contentCid,
@@ -78,7 +89,8 @@ export function useUploadHistory() {
             uploadedAt: deposit.createdAt,
             signature: deposit.transactionHash || '',
             duration: deposit.durationDays,
-            cost: Number(deposit.depositAmount) / 1_000_000_000,
+            cost: Number(deposit.depositAmount) / 10 ** TOKEN_DECIMALS[token],
+            token,
             status,
           }
         },
@@ -88,7 +100,11 @@ export function useUploadHistory() {
         (sum, file) => sum + file.size,
         0,
       )
-      const totalSpent = transformedFiles.reduce(
+      const chainToken = selectedChain === 'sol' ? 'SOL' : 'USDFC'
+      const paidInChainToken = transformedFiles.filter(
+        (file) => file.token === chainToken,
+      )
+      const totalSpent = paidInChainToken.reduce(
         (sum, file) => sum + file.cost,
         0,
       )
@@ -100,6 +116,7 @@ export function useUploadHistory() {
         totalFiles: transformedFiles.length,
         totalStorage,
         totalSpent,
+        averageCost: totalSpent / (paidInChainToken.length || 1),
         activeFiles,
       }
 
@@ -120,6 +137,7 @@ export function useUploadHistory() {
       totalFiles: 0,
       totalStorage: 0,
       totalSpent: 0,
+      averageCost: 0,
       activeFiles: 0,
     },
     isLoading,

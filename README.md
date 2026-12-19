@@ -52,12 +52,11 @@ This creates a foundation for **auditable and vendor-neutral agent operations**.
 
 ### 💾 Portable & Decentralized Storage
 
-toju provides pay-as-you-go decentralized storage through **IPFS and Storacha**, with Filecoin-backed persistence.
+toju provides pay-as-you-go decentralized storage on **IPFS**. The server pins content to IPFS through Pinata.
 
 Applications can store content without coupling their data lifecycle to a single centralized storage provider.
 
 * Content-addressed storage
-* Filecoin-backed persistence
 * Portable CIDs
 * Pay-as-you-go storage
 * Storage lifecycle management
@@ -116,7 +115,7 @@ An agent can move between environments while retaining verifiable references to 
 ## Features
 
 * **Content-addressed storage** using IPFS
-* **Filecoin-backed persistence** through Storacha
+* **IPFS pinning** through Pinata
 * **Native SOL payments** through Solana Pay
 * **USDC and USDFC support**
 * **Pay-as-you-go infrastructure**
@@ -126,7 +125,7 @@ An agent can move between environments while retaining verifiable references to 
 * **Storage lifecycle management**
 * **Automatic cleanup of expired content**
 * **Email notifications before storage expiration**
-* **Developer-friendly SDK and CLI**
+* **TypeScript SDKs** for SOL (`@toju.network/sol`), USDFC (`@toju.network/fil`) and x402 agents (`@toju.network/x402`)
 * **Designed for enterprise and agentic applications**
 
 ---
@@ -148,15 +147,15 @@ const client = new Client({
   environment: Environment.testnet,
 });
 
-// Estimate storage cost
+// Estimate storage cost. The sol SDK takes the duration in SECONDS.
 const cost = await client.estimateStorageCost(
   [file],
-  30 * 86400
+  30 * 86400 // 30 days
 );
 
-console.log(`Cost: ${cost.sol} SOL`);
+console.log(`Cost: ${cost.sol} SOL (${cost.lamports} lamports)`);
 
-// Upload and create a storage deposit
+// Upload and create a storage deposit (durationDays is in days)
 const result = await client.createDeposit({
   payer: publicKey,
   file: [file],
@@ -165,24 +164,35 @@ const result = await client.createDeposit({
   userEmail: 'user@example.com',
 });
 
-console.log(`Content CID: ${result.cid}`);
+// createDeposit does not throw on failure; check result.success
+if (result.success) {
+  console.log(`Content CID: ${result.cid}`);
+} else {
+  console.error(result.error);
+}
 ```
 
 ### React
 
+`useUpload` is a plain factory, not a React hook: it returns a new `Client` and can be called anywhere.
+
 ```typescript
-import { useDeposit } from '@toju.network/sol';
+import { useUpload, Environment } from '@toju.network/sol';
 import { useWallet } from '@solana/wallet-adapter-react';
 
-function UploadComponent() {
-  const { publicKey, signTransaction } = useWallet();
-  const client = useDeposit('mainnet-beta', false);
+const client = useUpload(Environment.testnet);
 
-  const handleUpload = async (files: File[]) => {
+function UploadComponent({ files }: { files: File[] }) {
+  const { publicKey, signTransaction } = useWallet();
+
+  const handleUpload = async () => {
+    if (!publicKey || !signTransaction) return;
+
     const cost = await client.estimateStorageCost(
       files,
-      30 * 86400
+      30 * 86400 // seconds
     );
+    console.log(`Cost: ${cost.sol} SOL`);
 
     const result = await client.createDeposit({
       payer: publicKey,
@@ -191,15 +201,14 @@ function UploadComponent() {
       signTransaction,
     });
 
-    console.log(`Uploaded: ${result.cid}`);
-    console.log('Cost:', cost);
+    if (result.success) {
+      console.log(`Uploaded: ${result.cid}`);
+    } else {
+      console.error(result.error);
+    }
   };
 
-  return (
-    <button onClick={() => handleUpload([file])}>
-      Upload
-    </button>
-  );
+  return <button onClick={handleUpload}>Upload</button>;
 }
 ```
 
@@ -219,7 +228,7 @@ toju is designed as infrastructure underneath agentic applications:
 ├─────────────────────────────────────────┤
 │          Content Addressing             │
 ├─────────────────────────────────────────┤
-│       IPFS • Storacha • Filecoin        │
+│             IPFS • Pinata               │
 ├─────────────────────────────────────────┤
 │        Solana Pay • x402 Payments       │
 └─────────────────────────────────────────┘
@@ -270,7 +279,7 @@ https://docs.toju.network
 * **API:** https://api.toju.network/health
 * **Mainnet Demo:** https://youtu.be/VqD2NWYqPDE
 * **Staging API:** https://staging-api.toju.network/health
-* **GitHub:** https://github.com/tojunetwork/afara
+* **GitHub:** https://github.com/seetadev/IPFS-Solana-SDK
 * **NPM:** https://www.npmjs.com/package/@toju.network/sol
 * **Discord:** https://discord.gg/j6YEHyCV
 

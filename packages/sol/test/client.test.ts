@@ -69,17 +69,6 @@ describe('Client endpoint selection', () => {
     await client().getSolPrice()
     assert.equal(calls[0].url, `${API}/pricing/sol`)
   })
-
-  // getEndpointForRpc also falls back to production for unknown URLs, so this
-  // only shows the result, not that the word mainnet was matched
-  it('sends a custom RPC URL without testnet, devnet or a local host to the production API', async () => {
-    mockFetch(() => json({ price: 1 }))
-    await new Client({
-      environment: Environment.devnet,
-      rpcUrl: 'https://my-mainnet.rpc.example',
-    }).getSolPrice()
-    assert.equal(calls[0].url, 'https://api.toju.network/pricing/sol')
-  })
 })
 
 describe('Client.estimateStorageCost', () => {
@@ -95,10 +84,20 @@ describe('Client.estimateStorageCost', () => {
     assert.deepEqual(cost, { sol: 2.5, lamports: 2_500_000_000 })
   })
 
-  it('throws when the server responds non-OK', async () => {
-    mockFetch(() => json({}, 500))
+  it('throws with the server message and status when the server rejects', async () => {
+    mockFetch(() =>
+      json({ message: 'Minimum storage duration is 7 days' }, 400),
+    )
     await assert.rejects(client().estimateStorageCost([file(1)], 86400), {
-      message: 'Failed to get storage cost estimate',
+      message:
+        'Failed to get storage cost estimate: Minimum storage duration is 7 days (HTTP 400)',
+    })
+  })
+
+  it('falls back to the fixed message when the body is not JSON', async () => {
+    mockFetch(() => new Response('<html>Bad Gateway</html>', { status: 502 }))
+    await assert.rejects(client().estimateStorageCost([file(1)], 86400), {
+      message: 'Failed to get storage cost estimate (HTTP 502)',
     })
   })
 })
@@ -110,9 +109,10 @@ describe('Client.getSolPrice', () => {
   })
 
   it('throws when the server responds non-OK', async () => {
-    mockFetch(() => json({}, 503))
+    mockFetch(() => json({ message: 'Failed to get SOL/USD price' }, 500))
     await assert.rejects(client().getSolPrice(), {
-      message: "Couldn't fetch SOL price",
+      message:
+        "Couldn't fetch SOL price: Failed to get SOL/USD price (HTTP 500)",
     })
   })
 })
@@ -214,7 +214,26 @@ describe('Client.createDeposit', () => {
     assert.equal(form.get('duration'), String(7 * 86400))
     assert.equal(form.get('publicKey'), ADDRESS)
     assert.equal(result.success, false)
-    assert.equal(result.error, 'Failed to get deposit instructions')
+    assert.equal(result.error, 'Failed to get deposit instructions (HTTP 500)')
     assert.equal(signed, 0, 'the wallet is not asked to sign')
+  })
+
+  it('passes the server reason through when the deposit API rejects', async () => {
+    mockFetch(() =>
+      json({ message: 'This file has already been uploaded' }, 409),
+    )
+
+    const result = await client().createDeposit({
+      payer: new PublicKey(ADDRESS),
+      file: [file(10)],
+      durationDays: 7,
+      signTransaction: async (tx) => tx,
+    })
+
+    assert.equal(result.success, false)
+    assert.equal(
+      result.error,
+      'Failed to get deposit instructions: This file has already been uploaded (HTTP 409)',
+    )
   })
 })

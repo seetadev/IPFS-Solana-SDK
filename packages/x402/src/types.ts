@@ -1,13 +1,43 @@
+import type { TransactionSigner } from '@solana/kit'
+
 export type Environment = 'mainnet' | 'sepolia'
 
-export interface AgentClientOptions {
-  /** Agent's EVM private key — must hold USDC on Base */
-  privateKey: `0x${string}`
-  /** Target environment. 'mainnet' uses Base + api.toju.network, 'sepolia' uses Base Sepolia + staging-api.toju.network */
+/** Chain the agent pays on. */
+export type PaymentChain = 'base' | 'solana'
+
+interface BaseAgentClientOptions {
+  /**
+   * Target environment. 'mainnet' uses api.toju.network, 'sepolia' uses
+   * staging-api.toju.network with each chain's testnet (Base Sepolia or
+   * Solana devnet).
+   */
   environment: Environment
   /** Override the default toju API endpoint. You may never need to do this. */
   endpoint?: string
 }
+
+export interface EvmAgentClientOptions extends BaseAgentClientOptions {
+  /** Pay with USDC on Base. This is the default. */
+  chain?: 'base'
+  /** Agent's EVM private key — must hold USDC on Base */
+  privateKey: `0x${string}`
+}
+
+export interface SolanaAgentClientOptions extends BaseAgentClientOptions {
+  /** Pay with USDC on Solana. */
+  chain: 'solana'
+  /**
+   * Agent's Solana signer — must hold USDC on Solana. Any @solana/kit
+   * TransactionSigner works, e.g. from createKeyPairSignerFromBytes.
+   */
+  signer: TransactionSigner
+  /** Solana RPC URL used to build the payment. Defaults to the public RPC of the network. */
+  rpcUrl?: string
+}
+
+export type AgentClientOptions =
+  | EvmAgentClientOptions
+  | SolanaAgentClientOptions
 
 export interface StoreOptions {
   /** Storage duration in days */

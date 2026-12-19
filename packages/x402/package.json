@@ -1,7 +1,7 @@
 {
   "name": "@toju.network/x402",
   "version": "0.1.0",
-  "description": "Agent-friendly client for storing files on IPFS via toju, paying autonomously with USDC on Base using the x402 protocol.",
+  "description": "Agent-friendly client for storing files on IPFS via toju, paying autonomously with USDC on Base or Solana using the x402 protocol.",
   "license": "Apache-2.0",
   "type": "module",
   "module": "./dist/index.js",
@@ -9,10 +9,16 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
-    }
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist"
@@ -22,14 +28,19 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/tojunetwork/afara",
+    "url": "git+https://github.com/seetadev/IPFS-Solana-SDK.git",
     "directory": "packages/x402"
+  },
+  "homepage": "https://github.com/seetadev/IPFS-Solana-SDK/tree/main/packages/x402#readme",
+  "bugs": {
+    "url": "https://github.com/seetadev/IPFS-Solana-SDK/issues"
   },
   "keywords": [
     "x402",
     "usdc",
     "base",
-    "storacha",
+    "solana",
+    "pinata",
     "ipfs",
     "agent",
     "ai-agent",
@@ -45,9 +56,11 @@
   "author": "toju.network",
   "packageManager": "pnpm@10.11.0",
   "dependencies": {
-    "@x402/core": "^2.8.0",
-    "@x402/evm": "^2.8.0",
-    "@x402/fetch": "^2.8.0",
+    "@solana/kit": "^8.6.0",
+    "@x402/core": "^2.33.0",
+    "@x402/evm": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
+    "@x402/svm": "^2.33.0",
     "viem": "~2.45.3"
   },
   "devDependencies": {

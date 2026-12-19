@@ -21,8 +21,7 @@ export function gatewayUrl(cid: string, filename?: string): string {
 
 /**
  * Pins one or more files as a directory to Pinata.
- * Always uses fileArray so the returned CID is a directory CID,
- * matching what computeCID produces via createDirectoryEncoderStream.
+ * Always uses fileArray, so the returned CID is a directory CID.
  */
 export async function pinFiles(
   fileMap: Record<string, { buffer: Uint8Array; mimetype: string }>,
