@@ -25,11 +25,13 @@ We provide separate SDK packages per chain. Pick the one that matches your payme
 
     </CodeGroup>
 
-    **Peer dependencies:**
+    **Wallet libraries used in the examples:**
 
     ```bash
-    pnpm add @solana/wallet-adapter-react @solana/web3.js
+    pnpm add @solana/wallet-adapter-react @solana/web3.js@^1
     ```
+
+    `@toju.network/sol` uses `@solana/web3.js` 1.x. Without the `@^1`, `pnpm add` now installs 3.x, and its `PublicKey` and `Transaction` types don't match the SDK's.
 
     <Info>
       Works with any Solana wallet adapter (Phantom, Solflare, Ledger, etc.)
@@ -52,7 +54,7 @@ We provide separate SDK packages per chain. Pick the one that matches your payme
 
     </CodeGroup>
 
-    **Peer dependencies:**
+    **Wallet libraries used in the examples:**
 
     ```bash
     pnpm add wagmi viem @tanstack/react-query
@@ -73,33 +75,46 @@ import { useUpload } from '@toju.network/sol';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { Environment } from '@toju.network/sol';
 
+const client = useUpload(Environment.testnet);
+
 function MyComponent() {
-  const client = useUpload(Environment.testnet);
   const { publicKey, signTransaction } = useWallet();
-  
+
   // Use client methods
   const handleUpload = async (files: File[]) => {
+    if (!publicKey || !signTransaction) return;
+
     const result = await client.createDeposit({
       payer: publicKey,
       file: files,
       durationDays: 30,
       signTransaction,
     });
+
+    if (!result.success) console.error(result.error);
   };
 }
 ```
 
+<Note>
+  `useUpload(environment, endpoint?, rpcUrl?)` is a plain factory, not a React hook. It returns a new `Client` every time you call it, so create the client once instead of on every render. Its `use` prefix makes the `react-hooks/rules-of-hooks` lint rule reject calls outside a component, so at module level use the equivalent `new Client({ environment, endpoint, rpcUrl })`.
+</Note>
+
 ## Environment Types
 
-The SDK supports three environments:
+Pick the network with the first argument:
 
 <CodeGroup>
 
 ```typescript Testnet
+import { useUpload, Environment } from '@toju.network/sol';
+
 const client = useUpload(Environment.testnet);
 ```
 
 ```typescript Mainnet
+import { useUpload, Environment } from '@toju.network/sol';
+
 const client = useUpload(Environment.mainnet);
 ```
 
@@ -137,11 +152,13 @@ The SDK is type-safe. Import types as needed:
 
 ```typescript
 import type {
-  Environment,
+  ConfirmRenewalParams,
+  UploadParams,
   UploadResult,
+  UploadHistory,
   UploadHistoryResponse,
-  DepositFile,
-  RenewalResult,
+  StorageRenewalCost,
+  StorageRenewalParams,
 } from '@toju.network/sol';
 ```
 
@@ -151,9 +168,10 @@ import type {
 
 The environment parameter determines which Solana network to use:
 
-- `devnet`: Local development
-- `testnet`: Public testing with test SOL
+- `local`: A local validator, for [working on toju itself](/local-development)
+- `testnet`: Solana testnet, for testing with test SOL
 - `mainnet`: Production with real SOL
+- `devnet`: Read-only. The toju program is not deployed there, so deposits and renewals fail before anything is signed
 
 ### RPC and API per environment
 
@@ -171,7 +189,7 @@ The API is picked in this order: `endpoint` if you pass it; the cluster named in
 By default, the SDK uses public Solana RPC endpoints. For production applications, you should use your own RPC provider (like [Helius](https://helius.dev) or [QuickNode](https://quicknode.com)) to avoid rate limits:
 
 ```typescript
-import { useUpload } from '@toju.network/sol';
+import { useUpload, Environment } from '@toju.network/sol';
 
 // With custom RPC URL
 const client = useUpload(
@@ -201,7 +219,7 @@ const client = new Client({
 ### Checking Balance Before Upload
 
 ```typescript
-import { useUpload } from '@toju.network/sol';
+import { useUpload, Environment } from '@toju.network/sol';
 import { useWallet, useConnection } from '@solana/wallet-adapter-react';
 import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 
@@ -209,8 +227,10 @@ const client = useUpload(Environment.testnet);
 const { publicKey } = useWallet();
 const { connection } = useConnection();
 
-// Get cost estimate
-const estimate = client.estimateStorageCost(files, durationInSeconds);
+if (!publicKey) return;
+
+// Get cost estimate (duration in seconds)
+const estimate = await client.estimateStorageCost(files, 30 * 86400);
 
 // Get wallet balance
 const balance = await connection.getBalance(publicKey);
@@ -227,6 +247,8 @@ const result = await client.createDeposit({...});
 ```
 
 ### Toast Notifications
+
+`createDeposit` does not throw when the upload or transaction fails. It returns `{ success: false, error }`, so check `result.success`. If `result.signature` is set as well, the payment was already sent: [do not pay again](/sdk/deposit#create-deposit).
 
 ```typescript
 import { toast } from 'sonner';
@@ -252,7 +274,7 @@ const handleUpload = async () => {
 
 ```typescript
 const result = await client.createDeposit({
-  file,
+  file: files,
   durationDays: 30,
   payer: publicKey,
   userEmail: 'user@example.com', // Optional: for expiration warnings
@@ -288,7 +310,7 @@ export default defineConfig({
 ```
 
 <Info>
-  This prevents `ReferenceError: process is not defined` and provides necessary Node.js polyfills for Solana Web3.js to work in the browser.
+  Solana web3.js and its dependencies need Node polyfills in the browser. This prevents `ReferenceError: process is not defined` and `Buffer is not defined`.
 </Info>
 
 ## Next Steps
@@ -311,7 +333,7 @@ export default defineConfig({
 ## Support
 
 <CardGroup cols={2}>
-  <Card title="GitHub Issues" icon="github" href="https://github.com/tojunetwork/afara/issues">
+  <Card title="GitHub Issues" icon="github" href="https://github.com/seetadev/IPFS-Solana-SDK/issues">
     Report bugs or request features
   </Card>
   <Card title="SOL Package" icon="npm" href="https://www.npmjs.com/package/@toju.network/sol">

@@ -77,27 +77,34 @@ Basic usage example:
 import { useUpload, Environment } from '@toju.network/sol';
 import { useWallet } from '@solana/wallet-adapter-react';
 
+// useUpload is a plain factory, not a React hook: create the client once
+const client = useUpload(Environment.testnet); // Solana testnet
+
 function UploadComponent() {
-  const client = useUpload(Environment.testnet);
   const { publicKey, signTransaction } = useWallet();
-  
-  const handleUpload = async (file, duration) => {
+
+  const handleUpload = async (files: File[], durationDays: number) => {
+    if (!publicKey || !signTransaction) return;
+
     const result = await client.createDeposit({
-      file,
-      durationDays: duration,
+      file: files,
+      durationDays,
       payer: publicKey,
       signTransaction: async (tx) => {
         return await signTransaction(tx);
       },
     });
-    
+
     if (result.success) {
       console.log('Upload successful!', result.cid);
+    } else {
+      // createDeposit returns { success: false, error } instead of throwing
+      console.error(result.error);
     }
   };
-  
+
   return (
-    // Your upload UI
+    <>{/* Your upload UI */}</>
   );
 }
 ```
