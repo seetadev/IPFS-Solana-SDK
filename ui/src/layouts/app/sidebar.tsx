@@ -92,7 +92,7 @@ const SidebarContent = ({ onClose }: SidebarContentProps) => {
             color="var(--text-inverse)"
             letterSpacing="-0.03em"
           >
-            Keep
+            toju
           </Text>
         </HStack>
       </Box>

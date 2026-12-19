@@ -97,7 +97,9 @@ export const HomePage = () => {
               color="var(--primary-200)"
               fontWeight="var(--font-weight-medium)"
             >
-              Live on Mainnet
+              {import.meta.env.VITE_SOLANA_NETWORK === 'devnet'
+                ? 'Public beta on Solana devnet'
+                : 'Live on Mainnet'}
             </Text>
           </Box>
 
@@ -124,7 +126,7 @@ export const HomePage = () => {
             lineHeight="var(--line-height-relaxed)"
             pt="-0.8em"
           >
-            Pay per upload with SOL, USDFC, or USDC on Base. No credit cards, no
+            Pay per upload with SOL, USDFC, or USDC. No credit cards, no
             subscriptions. Pay only for what you store.
           </Text>
 
@@ -209,9 +211,9 @@ export const HomePage = () => {
                     color="var(--text-muted)"
                     fontSize="var(--font-size-sm)"
                   >
-                    Upload files via our Dashboard or SDK. Your data is
-                    encrypted, hashed, and prepared for decentralized warm
-                    storage.
+                    Upload files via our Dashboard or SDK. Each file gets an
+                    IPFS address made from its contents, so anyone can verify
+                    it.
                   </Text>
                 </Stack>
               </Stack>
@@ -321,8 +323,7 @@ export const HomePage = () => {
                     >
                       @toju.network/x402
                     </Box>{' '}
-                    to store files and pay with USDC on Base — no human in the
-                    loop.
+                    to store files and pay with USDC — no human in the loop.
                   </Text>
                 </Stack>
               </Stack>

@@ -77,7 +77,7 @@ export const HomeHeader = () => {
                   color="var(--text-inverse)"
                   letterSpacing="-0.03em"
                 >
-                  Keep
+                  toju
                 </Text>
               </HStack>
             </Link>
