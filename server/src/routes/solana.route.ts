@@ -1,8 +1,6 @@
 import express from 'express'
-import multer from 'multer'
 import * as uploadController from '../controllers/upload.controller.js'
-
-const upload = multer()
+import { upload } from '../middlewares/upload.middleware.js'
 
 export const solanaRouter = express.Router()
 

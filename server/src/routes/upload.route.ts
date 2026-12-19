@@ -1,11 +1,9 @@
 import express from 'express'
-import multer from 'multer'
 import * as agentController from '../controllers/agent.controller.js'
 import * as uploadsController from '../controllers/upload.controller.js'
 import { uploadLimiter } from '../middlewares/rate-limit.middleware.js'
+import { upload } from '../middlewares/upload.middleware.js'
 import { agentPaymentMiddleware } from '../middlewares/x402.middleware.js'
-
-const upload = multer()
 
 export const uploadsRouter = express.Router()
 
