@@ -9,7 +9,7 @@ export const Transactions = () => {
   const { files, isLoading, stats } = useUploadHistory()
   const { selectedChain } = useChainContext()
 
-  const SOL_DECIMALS = 4
+  const SOL_DECIMALS = 9
   const USD_DECIMALS = 6
 
   // Network is determined at build time via env var
