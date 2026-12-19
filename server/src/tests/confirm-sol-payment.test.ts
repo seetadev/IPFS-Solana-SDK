@@ -41,9 +41,9 @@ jest.unstable_mockModule('../db/db.js', () => {
 })
 jest.unstable_mockModule('../db/uploads.js', () => ({
   creditPayment,
+  extendBy: jest.fn(),
+  getConfirmedUploads: async () => rows,
   getUserHistory: jest.fn(),
-  renewStorageDuration: jest.fn(),
-  saveTransaction: jest.fn(),
 }))
 jest.unstable_mockModule('../utils/pricing.js', () => ({
   getPricingConfig: async () => ({ ratePerBytePerDay: 3e-12 }),
@@ -60,7 +60,7 @@ jest.unstable_mockModule('../controllers/solana.controller.js', () => ({
   createStorageRenewalTransaction: jest.fn(),
 }))
 const { confirmUpload } = await import('../controllers/upload.controller.js')
-const { confirmStorageRenewal } = await import(
+const { confirmStorageRenewal, renewStorage } = await import(
   '../controllers/storage.controller.js'
 )
 
@@ -289,6 +289,17 @@ describe('confirmUpload', () => {
   })
 })
 
+describe('renewStorage', () => {
+  const renew = (wallet: PublicKey) =>
+    call(renewStorage, { publicKey: wallet.toBase58(), duration: 30 })
+
+  it('only offers a renewal to a wallet with a paid upload', async () => {
+    rows = [active(A)]
+    expect((await renew(A)).statusCode).toBe(200)
+    expect((await renew(B)).statusCode).toBe(404)
+  })
+})
+
 describe('confirmStorageRenewal', () => {
   beforeEach(() => {
     rows = [active()]
@@ -372,6 +383,12 @@ describe('confirmStorageRenewal', () => {
   it('answers 503 when the transaction never shows up', async () => {
     getTransaction.mockResolvedValue(null)
     expectRefused(await call(confirmStorageRenewal), 503, /try again/)
+  })
+
+  it('does not credit an upload paid on another chain', async () => {
+    rows = [active(A, { paymentChain: 'fil' })]
+    expect((await call(confirmStorageRenewal)).statusCode).toBe(404)
+    expect(creditPayment).not.toHaveBeenCalled()
   })
 
   it('renews a row with a lower-cased wallet and repairs it', async () => {

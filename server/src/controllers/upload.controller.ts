@@ -1,15 +1,11 @@
 import * as Sentry from '@sentry/node'
 import { PublicKey } from '@solana/web3.js'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, or } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
 import { publicUpload } from '../utils/public-upload.js'
 import { configTable, uploads } from '../db/schema.js'
-import {
-  creditPayment,
-  getUserHistory,
-  saveTransaction,
-} from '../db/uploads.js'
+import { creditPayment, getUserHistory } from '../db/uploads.js'
 import {
   getUsdfcContractAddress,
   verifyErc20Transfer,
@@ -19,9 +15,11 @@ import { PaginationContext } from '../types.js'
 import {
   DAY_TIME_IN_SECONDS,
   getAmountInLamportsFromUSD,
+  getDaysForUSD,
 } from '../utils/constant.js'
 import { getExpiryDate, getPaginationParams } from '../utils/functions.js'
 import { logger } from '../utils/logger.js'
+import { isPaidBy } from '../utils/paid-by.js'
 import { getPricingConfig } from '../utils/pricing.js'
 import {
   daysPaidFor,
@@ -481,8 +479,8 @@ export const depositUsdFC = async (req: Request, res: Response) => {
         expiresAt: confirmed.expiresAt,
       })
 
-    // pending SOL uploads of the same file are not this payment's to change
-    const pendingUpload = rows.find((row) => row.paymentChain === 'fil')
+    // every wallet has its own pending row, see deposit()
+    const own = rows.find((row) => isPaidBy(row, 'fil', userAddress))
 
     Sentry.setContext('fil-upload', {
       totalSize,
@@ -502,7 +500,7 @@ export const depositUsdFC = async (req: Request, res: Response) => {
     const fileType =
       fileArray.length === 1 ? fileArray[0].mimetype : 'directory'
 
-    if (!pendingUpload) {
+    if (!own) {
       await db.insert(uploads).values({
         depositAmount: Number(amountInUSDFC),
         durationDays: duration_days,
@@ -537,12 +535,7 @@ export const depositUsdFC = async (req: Request, res: Response) => {
           fileSize: totalSize,
           deletionStatus: 'pending',
         })
-        .where(
-          and(
-            eq(uploads.id, pendingUpload.id),
-            isNull(uploads.transactionHash),
-          ),
-        )
+        .where(and(eq(uploads.id, own.id), isNull(uploads.transactionHash)))
     }
 
     const isMainnet = process.env.NODE_ENV === 'production'
@@ -637,7 +630,13 @@ export const confirmUpload = async (req: Request, res: Response) => {
     const rows = await db
       .select()
       .from(uploads)
-      .where(eq(uploads.contentCid, cid))
+      .where(
+        and(
+          eq(uploads.contentCid, cid),
+          // rows from before payment_chain existed are sol
+          or(eq(uploads.paymentChain, 'sol'), isNull(uploads.paymentChain)),
+        ),
+      )
       .orderBy(uploads.id)
 
     if (rows.length === 0)
@@ -743,25 +742,31 @@ export const confirmUpload = async (req: Request, res: Response) => {
  */
 export const verifyUsdFcPayment = async (req: Request, res: Response) => {
   try {
-    const { cid, transactionHash } = req.body
+    const { cid } = req.body
+    // EVM hashes are case-insensitive, and one payment must count once
+    const transactionHash = req.body.transactionHash?.toLowerCase()
 
     if (!cid || !transactionHash)
       return res.status(400).json({
         message: 'The CID and transaction hash are required',
       })
 
-    const existing = await db
+    const rows = await db
       .select()
       .from(uploads)
       .where(and(eq(uploads.contentCid, cid), eq(uploads.paymentChain, 'fil')))
-      .limit(1)
+      .orderBy(uploads.id)
 
-    if (existing.length === 0)
+    if (rows.length === 0)
       return res.status(404).json({
         message: 'No pending upload found for this CID',
       })
 
-    if (existing[0].transactionHash)
+    const pending = rows.filter((row) => !row.transactionHash)
+    const existing = rows.filter(
+      (row) => pending.length === 0 || row.transactionHash === transactionHash,
+    )
+    if (existing.length > 0)
       return res.status(409).json({
         message: 'This upload has already been confirmed',
         deposit: publicUpload(existing[0]),
@@ -771,36 +776,61 @@ export const verifyUsdFcPayment = async (req: Request, res: Response) => {
     if (!config[0].filecoinWallet)
       throw new Error('Filecoin wallet not configured')
 
-    const { verified } = await verifyErc20Transfer({
+    const { transfers } = await verifyErc20Transfer({
       transactionHash,
-      from: existing[0].depositKey,
       to: config[0].filecoinWallet,
       contractAddress: getUsdfcContractAddress(),
-      expectedAmount: BigInt(existing[0].depositAmount),
     })
 
-    if (!verified)
+    // Credit the days the transfer is worth, like a SOL payment: the row may
+    // have been quoted again since. The quoted days stand if they are more.
+    const { ratePerBytePerDay } = config[0]
+    const paid = transfers
+      .flatMap(({ from, amount }) => {
+        const row = pending.find((r) => isPaidBy(r, 'fil', from))
+        if (!row) return []
+        const days = Math.max(
+          amount >= BigInt(row.depositAmount) ? row.durationDays : 0,
+          getDaysForUSD(
+            row.fileSize ?? 0,
+            ratePerBytePerDay,
+            Number(amount) / 1e18,
+          ),
+        )
+        return [{ row, amount: Number(amount), days }]
+      })
+      .find(({ days }) => days > 0)
+
+    if (!paid)
       return res.status(400).json({
         message:
           'USDFC transfer verification failed. Transaction may not exist, may have failed, or the amount/recipient does not match.',
       })
 
-    const [confirmedUpload] = await db
-      .update(uploads)
-      .set({ transactionHash, deletionStatus: 'active' })
-      .where(eq(uploads.id, existing[0].id))
-      .returning()
+    const confirmedUpload = await creditPayment(
+      {
+        depositId: paid.row.id,
+        contentCid: cid,
+        transactionHash,
+        transactionType: 'initial_deposit',
+        amountInLamports: paid.amount,
+        durationDays: paid.days,
+        paymentChain: 'fil',
+        paymentToken: 'USDFC',
+      },
+      {
+        transactionHash,
+        deletionStatus: 'active',
+        depositAmount: paid.amount,
+        durationDays: paid.days,
+        expiresAt: getExpiryDate(paid.days),
+      },
+    )
 
-    await saveTransaction({
-      depositId: confirmedUpload.id,
-      contentCid: cid,
-      transactionHash,
-      transactionType: 'initial_deposit',
-      amountInLamports: confirmedUpload.depositAmount,
-      durationDays: confirmedUpload.durationDays,
-      paymentChain: 'fil',
-      paymentToken: 'USDFC',
-    })
+    if (!confirmedUpload)
+      return res.status(409).json({
+        message: 'This transaction has already been recorded',
+      })
 
     return res.status(200).json({
       verified: true,
