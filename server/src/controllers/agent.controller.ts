@@ -13,7 +13,7 @@ import {
   UPLOAD_REF_HEADER,
 } from '../services/x402/settlement.service.js'
 import { computeCID } from '../utils/compute-cid.js'
-import { getAmountInUSD } from '../utils/constant.js'
+import { getAgentPriceInMicroUsdc } from '../utils/constant.js'
 import { getExpiryDate } from '../utils/functions.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
@@ -102,14 +102,13 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     // unique per request, so settlement updates this row and no other
     const transactionHash = `${PENDING_TX_PREFIX}${randomUUID()}`
 
-    // USDC has 6 decimals. store amount in micro-USDC (same unit as USDC atomic units).
-    // apply the same $0.000001 floor the x402 middleware uses.
+    // micro-USDC, the same amount the x402 middleware charged
     const { ratePerBytePerDay } = await getPricingConfig()
-    const costUSD = Math.max(
-      getAmountInUSD(size, ratePerBytePerDay, duration),
-      0.000001,
+    const depositAmount = getAgentPriceInMicroUsdc(
+      size,
+      ratePerBytePerDay,
+      duration,
     )
-    const depositAmount = Math.ceil(costUSD * 1_000_000)
 
     const depositItem: typeof uploads.$inferInsert = {
       depositAmount,
@@ -138,7 +137,6 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
       fileSize: file.size,
       duration,
       payerAddress,
-      costUSD,
       depositAmount,
     })
 

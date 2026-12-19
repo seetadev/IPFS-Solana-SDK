@@ -14,7 +14,7 @@ import {
   reportSettlementError,
   type SettledUpload,
 } from '../services/x402/settlement.service.js'
-import { getAgentPriceInUSD } from '../utils/constant.js'
+import { getAgentPriceInMicroUsdc } from '../utils/constant.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
 
@@ -53,8 +53,8 @@ export async function agentRoutePrice(context: HTTPRequestContext) {
     10,
   )
   const { ratePerBytePerDay } = await getPricingConfig()
-  const costUSD = getAgentPriceInUSD(size, ratePerBytePerDay, duration)
-  return `$${costUSD.toFixed(6)}`
+  const microUsdc = getAgentPriceInMicroUsdc(size, ratePerBytePerDay, duration)
+  return `$${(microUsdc / 1_000_000).toFixed(6)}`
 }
 
 let agentPaymentMiddleware: ReturnType<typeof paymentMiddleware> | null = null
