@@ -2,7 +2,8 @@ import rateLimit from 'express-rate-limit'
 
 export const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  // demo branch: an audience behind one office address shares this limit
+  max: 2000,
   message: { message: 'Too many requests, please try again later' },
   standardHeaders: true,
   legacyHeaders: false,
