@@ -9,10 +9,16 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
-    }
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist"
@@ -22,14 +28,18 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/tojunetwork/afara",
+    "url": "git+https://github.com/seetadev/IPFS-Solana-SDK.git",
     "directory": "packages/x402"
+  },
+  "homepage": "https://github.com/seetadev/IPFS-Solana-SDK/tree/main/packages/x402#readme",
+  "bugs": {
+    "url": "https://github.com/seetadev/IPFS-Solana-SDK/issues"
   },
   "keywords": [
     "x402",
     "usdc",
     "base",
-    "storacha",
+    "pinata",
     "ipfs",
     "agent",
     "ai-agent",
