@@ -12,7 +12,6 @@ import {
   PENDING_TX_PREFIX,
   UPLOAD_REF_HEADER,
 } from '../services/x402/settlement.service.js'
-import { computeCID } from '../utils/compute-cid.js'
 import { getAgentPriceInMicroUsdc } from '../utils/constant.js'
 import { getExpiryDate } from '../utils/functions.js'
 import { logger } from '../utils/logger.js'
@@ -48,31 +47,10 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
         message: `"size" is ${size} but the uploaded file is ${file.size} bytes`,
       })
 
-    const fileMap: Record<string, Uint8Array> = {
-      [file.originalname]: new Uint8Array(file.buffer),
-    }
-
-    const computedCID = await computeCID(fileMap)
-
-    const existing = await db
-      .select()
-      .from(uploads)
-      .where(
-        and(
-          eq(uploads.contentCid, computedCID),
-          isNotNull(uploads.transactionHash),
-        ),
-      )
-      .limit(1)
-
-    if (existing.length > 0)
-      return res.status(409).json({
-        message: 'This file has already been uploaded',
-        cid: existing[0].contentCid,
-        expiresAt: existing[0].expiresAt,
-      })
-
-    const pinnedCID = await pinFiles(
+    // The CID comes from Pinata: it splits files differently than we would, so a
+    // CID computed here is a dead link for larger files. Pinning a file that is
+    // already stored changes nothing.
+    const cid = await pinFiles(
       {
         [file.originalname]: {
           buffer: new Uint8Array(file.buffer),
@@ -82,10 +60,19 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
       file.originalname,
     )
 
-    if (pinnedCID !== computedCID)
-      logger.warn('CID mismatch between pre-computed and pinned', {
-        computed: computedCID,
-        pinned: pinnedCID,
+    const existing = await db
+      .select()
+      .from(uploads)
+      .where(
+        and(eq(uploads.contentCid, cid), isNotNull(uploads.transactionHash)),
+      )
+      .limit(1)
+
+    if (existing.length > 0)
+      return res.status(409).json({
+        message: 'This file has already been uploaded',
+        cid: existing[0].contentCid,
+        expiresAt: existing[0].expiresAt,
       })
 
     // placeholders until settlement: the x402 onAfterSettle hook replaces
@@ -113,7 +100,7 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     const depositItem: typeof uploads.$inferInsert = {
       depositAmount,
       durationDays: duration,
-      contentCid: computedCID,
+      contentCid: cid,
       depositKey: payerAddress,
       depositSlot: 1,
       lastClaimedSlot: 1,
@@ -133,7 +120,7 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     await db.insert(uploads).values(depositItem)
 
     logger.info('Agent upload complete', {
-      cid: computedCID,
+      cid,
       fileSize: file.size,
       duration,
       payerAddress,
@@ -141,7 +128,7 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     })
 
     Sentry.setContext('agent-upload', {
-      cid: computedCID,
+      cid,
       fileSize: file.size,
       duration,
       paymentChain,
@@ -151,7 +138,7 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
 
     res.setHeader(UPLOAD_REF_HEADER, transactionHash)
     return res.status(200).json({
-      cid: computedCID,
+      cid,
       expiresAt,
       fileName: file.originalname,
       fileSize: file.size,

@@ -25,7 +25,7 @@ beforeEach(() => {
   sent.length = 0
 })
 
-const pinFiles = jest.fn()
+const pinFiles = jest.fn(async () => 'bafy')
 jest.unstable_mockModule('../services/storage/pinata.service.js', () => ({
   pinFiles,
   gatewayUrl: () => '',
@@ -49,7 +49,6 @@ it('the agent route looks for a paid upload, not just the first row', async () =
   )
   expect(sent[0].query).toContain('"transaction_hash" is not null')
   expect(status).toBe(409)
-  expect(pinFiles).not.toHaveBeenCalled()
 })
 
 it('lists the transactions of every upload of a CID', async () => {
