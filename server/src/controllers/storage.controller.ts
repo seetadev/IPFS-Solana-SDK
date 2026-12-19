@@ -222,6 +222,8 @@ export const confirmStorageRenewal = async (req: Request, res: Response) => {
       transactionType: 'renewal',
       amountInLamports: amountInLamports,
       durationDays: days,
+      paymentChain: 'sol',
+      paymentToken: 'SOL',
     })
 
     return res.status(200).json({
@@ -392,6 +394,8 @@ export const confirmRenewalUsdFC = async (req: Request, res: Response) => {
       transactionType: 'renewal',
       amountInLamports: Number(expectedAmount),
       durationDays: days,
+      paymentChain: 'fil',
+      paymentToken: 'USDFC',
     })
 
     return res.status(200).json({
