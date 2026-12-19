@@ -606,7 +606,7 @@ export const Renew = () => {
                 </Text>
                 <Text fontSize="var(--font-size-xs)" color="var(--text-muted)">
                   {solPrice
-                    ? `≈ $${formatUSD(costInSOL * Number(solPrice))} USD`
+                    ? `≈ ${formatUSD(costInSOL * Number(solPrice))}`
                     : '≈ $0.00 USD'}
                 </Text>
               </VStack>
