@@ -10,6 +10,8 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:migrate:prod": "tsx scripts/migrate.ts production",
     "build": "tsc -b",
+    "db:check": "tsx scripts/check-db.ts",
+    "db:check:prod": "tsx scripts/check-db.ts production",
     "db:seed": "tsx scripts/seed.ts",
     "knip": "knip",
     "dev": "nodemon --watch src --exec 'tsc -b && node dist/index.js' -e ts"
