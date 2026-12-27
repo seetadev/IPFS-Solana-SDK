@@ -15,13 +15,13 @@ import {
   DAY_TIME_IN_SECONDS,
   getAmountInLamportsFromUSD,
 } from '../utils/constant.js'
+import { checkDepositDuration } from '../utils/duration.js'
 import { getExpiryDate, getPaginationParams } from '../utils/functions.js'
 import { logger } from '../utils/logger.js'
 import { getPricingConfig } from '../utils/pricing.js'
 import { gatewayUrl, pinFiles } from '../services/storage/pinata.service.js'
 import { createDepositTransaction } from './solana.controller.js'
 
-const MIN_DURATION_SECONDS = DAY_TIME_IN_SECONDS // 1 day
 // email regex
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -172,15 +172,12 @@ export const deposit = async (req: Request, res: Response) => {
       return res.status(400).json({ message: 'Invalid Solana public key' })
     }
 
-    const durationInSeconds = parseInt(duration as string, 10)
-    if (
-      Number.isNaN(durationInSeconds) ||
-      durationInSeconds < MIN_DURATION_SECONDS
-    ) {
-      return res.status(400).json({
-        message: `Duration must be at least ${MIN_DURATION_SECONDS} seconds`,
-      })
-    }
+    // create_deposit requires duration_days >= min_duration_days on-chain
+    const { ratePerBytePerDay, minDurationDays } = await getPricingConfig()
+    const durationCheck = checkDepositDuration(duration, minDurationDays)
+    if (!durationCheck.ok)
+      return res.status(400).json({ message: durationCheck.message })
+    const duration_days = durationCheck.days
 
     if (
       userEmail &&
@@ -192,9 +189,7 @@ export const deposit = async (req: Request, res: Response) => {
       ? userEmail.trim().slice(0, 254)
       : undefined
 
-    const { ratePerBytePerDay } = await getPricingConfig()
     const solPrice = await getSolPrice()
-    const duration_days = Math.floor(durationInSeconds / DAY_TIME_IN_SECONDS)
     const amountInLamports = getAmountInLamportsFromUSD(
       totalSize,
       ratePerBytePerDay,
