@@ -224,6 +224,22 @@ describe('depositUsdFC', () => {
   })
 })
 
+describe('depositUsdFC with other pending USDFC rows', () => {
+  it('gives every address its own row', async () => {
+    rows = [pending(EVM, { paymentChain: 'fil' })]
+    expect((await fil(`0x${'2'.repeat(40)}`)).statusCode).toBe(200)
+    expect(insert).toHaveBeenCalledTimes(1)
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('lets the same address retry in any letter case', async () => {
+    rows = [pending(EVM, { paymentChain: 'fil' })]
+    expect((await fil(EVM.toLowerCase())).statusCode).toBe(200)
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(insert).not.toHaveBeenCalled()
+  })
+})
+
 describe('deleteAbandonedUploads', () => {
   it('keeps an upload that is paid for but not confirmed', async () => {
     rows = [pending(A)]
