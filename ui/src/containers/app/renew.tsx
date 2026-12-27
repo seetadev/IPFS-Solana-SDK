@@ -2,6 +2,12 @@ import { RenewalSkeleton } from '@/components/skeletons'
 import { useAuthContext } from '@/hooks/context'
 import { useRenewalCost } from '@/hooks/renewal'
 import { useSolPrice } from '@/hooks/sol-price'
+import {
+  finishRenewal,
+  loadSentRenewals,
+  saveSentRenewal,
+  toBase58,
+} from '@/lib/renewal'
 import type { State } from '@/lib/types'
 import { formatSOL, formatUSD, IS_DEV } from '@/lib/utils'
 import {
@@ -22,8 +28,9 @@ import {
   WarningCircleIcon,
 } from '@phosphor-icons/react'
 import { useWallet } from '@solana/wallet-adapter-react'
+import { Connection, SendTransactionError } from '@solana/web3.js'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useUpload } from '@toju.network/sol'
+import { getRpcUrl, useUpload } from '@toju.network/sol'
 import dayjs from 'dayjs'
 import useEmblaCarousel from 'embla-carousel-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -51,11 +58,7 @@ export const Renew = () => {
   const shouldUseProxy = !IS_DEV && configuredNetwork === 'mainnet-beta'
   const rpc = shouldUseProxy ? import.meta.env.VITE_HELIUS_PROXY_URL : undefined
 
-  const client = useUpload(
-    configuredNetwork,
-    IS_DEV ? apiEndpoint : undefined,
-    rpc,
-  )
+  const client = useUpload(configuredNetwork, apiEndpoint, rpc)
 
   const cids = useMemo(() => {
     if (typeof search.cids === 'string') {
@@ -101,6 +104,8 @@ export const Renew = () => {
   const [selectedDuration, setSelectedDuration] = useState(30)
   const [customDuration, setCustomDuration] = useState('')
   const [state, setState] = useState<State>('idle')
+  const [sentRenewals, setSentRenewals] = useState(loadSentRenewals)
+  const sentRenewal = sentRenewals[activeCid]
 
   const {
     data: renewalCost,
@@ -137,6 +142,24 @@ export const Renew = () => {
   const isExpired = daysRemaining === 0
   const costInSOL = Number(renewalCost?.costInSOL || 0)
   const hasInsufficientBalance = balance !== null && costInSOL > balance
+  const isRenewDisabled =
+    state === 'uploading' ||
+    (!sentRenewal && (!renewalCost || hasInsufficientBalance))
+
+  const showRenewed = (
+    cid: string,
+    duration: number,
+    toastId: string | number,
+  ) => {
+    setSentRenewals(saveSentRenewal(cid))
+    toast.success(`Storage renewed successfully for ${duration} more days!`, {
+      id: toastId,
+      duration: 5000,
+    })
+    setTimeout(() => {
+      navigate({ to: '/app/history' })
+    }, 2000)
+  }
 
   const renewStorage = async () => {
     if (!publicKey || !signTransaction) {
@@ -146,37 +169,81 @@ export const Renew = () => {
 
     setState('uploading')
     const toastId = toast.loading('Renewing storage...')
+    const cid = activeCid
+    const duration = selectedDuration
+    let isSigned = false
 
     try {
       const result = await client.renewStorageDuration({
-        cid: activeCid,
-        duration: selectedDuration,
+        cid,
+        duration,
         payer: publicKey,
         signTransaction: async (tx) => {
           toast.loading('Please sign the transaction in your wallet...', {
             id: toastId,
           })
           const signed = await signTransaction(tx)
+          // from here the payment can go through whatever happens to this page
+          if (signed.signature && signed.recentBlockhash) {
+            isSigned = true
+            setSentRenewals(
+              saveSentRenewal(cid, {
+                cid,
+                duration,
+                signature: toBase58(signed.signature),
+                blockhash: signed.recentBlockhash,
+                signedAt: Date.now(),
+              }),
+            )
+          }
           toast.loading('Processing transaction...', { id: toastId })
           return signed
         },
       })
 
-      if (result.success) {
-        toast.success(
-          `Storage renewed successfully for ${selectedDuration} more days!`,
-          { id: toastId, duration: 5000 },
-        )
-        setTimeout(() => {
-          navigate({ to: '/app/history' })
-        }, 2000)
-      } else {
-        throw new Error('Renewal failed')
-      }
+      // SDK 1.0.0 also resolves with success when the server did not record the
+      // renewal, but then there is no url
+      if (!result.success || !result.url) throw new Error('Renewal failed')
+      showRenewed(cid, duration, toastId)
     } catch (err: any) {
-      toast.error(err.message || 'Failed to renew storage', { id: toastId })
+      // the node refused the transaction, so nothing was sent
+      if (err instanceof SendTransactionError) {
+        setSentRenewals(saveSentRenewal(cid))
+        isSigned = false
+      }
+      toast.error(
+        isSigned
+          ? 'The payment was sent, but the renewal is not recorded yet. Do not pay again, use "Finish renewal".'
+          : err.message || 'Failed to renew storage',
+        { id: toastId, duration: isSigned ? 10000 : undefined },
+      )
       setState('idle')
     }
+  }
+
+  const finishSentRenewal = async () => {
+    if (!sentRenewal) return
+    setState('uploading')
+    const toastId = toast.loading('Checking your payment...')
+    const outcome = await finishRenewal(
+      new Connection(rpc || getRpcUrl(configuredNetwork), 'confirmed'),
+      apiEndpoint,
+      sentRenewal,
+    )
+
+    if (outcome.status === 'recorded') {
+      showRenewed(sentRenewal.cid, sentRenewal.duration, toastId)
+      return
+    }
+    if (outcome.status === 'not-paid') {
+      setSentRenewals(saveSentRenewal(sentRenewal.cid))
+      toast.error('The payment did not go through. You can renew again.', {
+        id: toastId,
+      })
+    } else {
+      toast.error(`Not recorded yet: ${outcome.reason}`, { id: toastId })
+    }
+    setState('idle')
   }
 
   if (cids.length === 0) {
@@ -215,7 +282,7 @@ export const Renew = () => {
     )
   }
 
-  if (costError) {
+  if (costError && !sentRenewal) {
     return (
       <VStack spacing="2em" align="stretch" w="90%" maxW="640px">
         <Box
@@ -557,12 +624,21 @@ export const Renew = () => {
         )}
       </Box>
 
+      {sentRenewal && state !== 'uploading' && (
+        <Text color="var(--warning)" fontSize="var(--font-size-sm)">
+          You already sent a payment for {sentRenewal.duration} more days, but
+          the renewal is not recorded yet. Finish it here, without paying again.
+          Transaction:{' '}
+          <Text as="span" wordBreak="break-all">
+            {sentRenewal.signature}
+          </Text>
+        </Text>
+      )}
+
       <Button
-        onClick={renewStorage}
+        onClick={sentRenewal ? finishSentRenewal : renewStorage}
         isLoading={state === 'uploading'}
-        disabled={
-          state === 'uploading' || !renewalCost || hasInsufficientBalance
-        }
+        disabled={isRenewDisabled}
         size="lg"
         height="48px"
         fontSize="var(--font-size-base)"
@@ -573,10 +649,7 @@ export const Renew = () => {
         transition="all 0.2s ease"
         _hover={{
           bg: 'var(--white)',
-          transform:
-            state === 'uploading' || !renewalCost || hasInsufficientBalance
-              ? 'none'
-              : 'translateY(-1px)',
+          transform: isRenewDisabled ? 'none' : 'translateY(-1px)',
         }}
         _disabled={{
           bg: 'var(--bg-dark)',
@@ -588,9 +661,11 @@ export const Renew = () => {
       >
         {state === 'uploading'
           ? 'Processing...'
-          : hasInsufficientBalance
-            ? 'Insufficient Balance'
-            : `Renew for ${selectedDuration} days`}
+          : sentRenewal
+            ? 'Finish renewal'
+            : hasInsufficientBalance
+              ? 'Insufficient Balance'
+              : `Renew for ${selectedDuration} days`}
       </Button>
     </VStack>
   )
