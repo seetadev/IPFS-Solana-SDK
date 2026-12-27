@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
 import { uploads } from '../db/schema.js'
+import { parseAgentQuery } from '../middlewares/agent-query.middleware.js'
 import { pinFiles } from '../services/storage/pinata.service.js'
 import {
   chainFromNetwork,
@@ -35,18 +36,10 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     const file = req.file
     if (!file) return res.status(400).json({ message: 'No file uploaded' })
 
-    const size = parseInt(req.query.size as string, 10)
-    const duration = parseInt(req.query.duration as string, 10)
-
-    if (Number.isNaN(size) || size <= 0)
-      return res.status(400).json({
-        message: '"size" query param is required (file size in bytes)',
-      })
-
-    if (Number.isNaN(duration) || duration <= 0)
-      return res
-        .status(400)
-        .json({ message: '"duration" query param is required (days)' })
+    const query = parseAgentQuery(req.query)
+    if ('message' in query)
+      return res.status(400).json({ message: query.message })
+    const { size, duration } = query
 
     const fileMap: Record<string, Uint8Array> = {
       [file.originalname]: new Uint8Array(file.buffer),
