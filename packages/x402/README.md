@@ -40,8 +40,10 @@ The client handles the full x402 flow automatically: sends the request, receives
 ## Environments
 
 ```ts
-const client = createAgentClient({ privateKey, environment: 'sepolia' })  // Base Sepolia (testnet)
-const client = createAgentClient({ privateKey, environment: 'mainnet' })  // Base Mainnet
+import { createAgentClient } from '@toju.network/x402'
+
+const sepolia = createAgentClient({ privateKey, environment: 'sepolia' }) // Base Sepolia (testnet)
+const mainnet = createAgentClient({ privateKey, environment: 'mainnet' }) // Base Mainnet
 ```
 
 ## Estimate cost
@@ -86,7 +88,7 @@ USDC uses 6 decimal places on all EVM chains.
 - [Documentation](https://docs.toju.network)
 - [Pricing](https://docs.toju.network/pricing)
 - [x402 Protocol](https://x402.org)
-- [GitHub](https://github.com/tojunetwork/afara)
+- [GitHub](https://github.com/seetadev/IPFS-Solana-SDK)
 
 ## Contributing
 
