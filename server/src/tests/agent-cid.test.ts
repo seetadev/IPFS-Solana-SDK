@@ -12,6 +12,7 @@ const answer = (body: object) =>
     headers: { 'content-type': 'application/json' },
   })
 
+// importing the real router takes several seconds on a busy machine
 it('stores and returns the CID Pinata pinned the file under', async () => {
   process.env.DATABASE_URL = 'postgresql://u:p@ep-test.neon.tech/toju'
   process.env.PINATA_JWT = 'test'
@@ -59,4 +60,4 @@ it('stores and returns the CID Pinata pinned the file under', async () => {
     server.close()
     globalThis.fetch = realFetch
   }
-})
+}, 30_000)
