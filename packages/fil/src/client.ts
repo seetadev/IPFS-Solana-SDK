@@ -139,7 +139,8 @@ export class Client {
       `${this.apiEndpoint}/pricing/quote?size=${fileSizeInBytes}&duration=${duration}&chain=fil`,
     )
 
-    if (!response.ok) throw new Error('Failed to get storage cost estimate')
+    if (!response.ok)
+      throw await responseError(response, 'Failed to get storage cost estimate')
 
     const { quote } = await response.json()
     const totalUSD = quote.totalCost
@@ -171,7 +172,8 @@ export class Client {
       `${this.apiEndpoint}/upload/history?userAddress=${userAddress}&page=${page}&limit=${limit}&chain=fil`,
     )
 
-    if (!response.ok) throw new Error('Failed to fetch upload history')
+    if (!response.ok)
+      throw await responseError(response, 'Failed to fetch upload history')
 
     return await response.json()
   }
@@ -221,4 +223,16 @@ export class Client {
   ): Promise<{ verified: boolean; message: string; deposit: unknown }> {
     return await renewStorageTxn(params, this.apiEndpoint)
   }
+}
+
+/**
+ * Builds the error for a non-OK API response: `what` failed, plus the
+ * server's `message` (or `error`) when the body is JSON, plus the HTTP status.
+ */
+async function responseError(res: Response, what: string) {
+  const body = await res.json().catch(() => null)
+  const reason = body?.message || body?.error
+  return new Error(
+    `${what}${reason && typeof reason === 'string' ? `: ${reason}` : ''} (HTTP ${res.status})`,
+  )
 }

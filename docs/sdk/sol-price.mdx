@@ -10,11 +10,14 @@ The `getSolPrice()` method fetches the current SOL/USD exchange rate from the to
 ## Basic Usage
 
 ```typescript
+import { useEffect, useState } from 'react';
 import { useUpload } from '@toju.network/sol';
 import { Environment } from '@toju.network/sol';
 
+// useUpload is a plain factory, not a hook: create the client once
+const client = useUpload(Environment.testnet);
+
 function PriceDisplay() {
-  const client = useUpload(Environment.testnet);
   const [solPrice, setSolPrice] = useState<number | null>(null);
 
   useEffect(() => {
@@ -24,7 +27,7 @@ function PriceDisplay() {
     };
 
     fetchPrice();
-  }, [client]);
+  }, []);
 
   return (
     <div>
@@ -36,7 +39,7 @@ function PriceDisplay() {
 
 ## Return Value
 
-The method returns a `Promise<number>` representing the current SOL price in USD.
+The method returns a `Promise<number>` representing the current SOL price in USD (a plain number, not an object). It throws if the request fails.
 
 ```typescript
 const solPrice = await client.getSolPrice();
@@ -51,15 +54,17 @@ console.log(`1 SOL = $${solPrice}`);
 Show users how much storage will cost in both SOL and USD:
 
 ```typescript
-import { useUpload } from '@toju.network/sol';
+import { useState } from 'react';
+import { useUpload, Environment } from '@toju.network/sol';
 
 type Cost = {
  sol: number
  usd: number
 }
 
-const CostEstimator = ({ files, durationDays }: Props) =>  {
-  const client = useUpload(Environment.testnet);
+const client = useUpload(Environment.testnet);
+
+const CostEstimator = ({ files, durationDays }: { files: File[]; durationDays: number }) =>  {
   const [costs, setCosts] = useState<Cost | null>(null);
 
   const calculateCosts = async () => {
@@ -91,16 +96,19 @@ const CostEstimator = ({ files, durationDays }: Props) =>  {
 Convert SOL balance to fiat currency:
 
 ```typescript
+import { useEffect, useState } from 'react';
 import { useWallet, useConnection } from '@solana/wallet-adapter-react';
 import { LAMPORTS_PER_SOL } from '@solana/web3.js';
+import { useUpload, Environment } from '@toju.network/sol';
 
 type Cost = {
  sol: number
  usd: number
 }
 
+const client = useUpload(Environment.testnet);
+
 const WalletBalance = () => {
-  const client = useUpload(Environment.testnet);
   const { publicKey } = useWallet();
   const { connection } = useConnection();
   const [balance, setBalance] = useState<Cost | null>(null);
@@ -120,7 +128,7 @@ const WalletBalance = () => {
     };
 
     fetchBalance();
-  }, [publicKey, connection, client]);
+  }, [publicKey, connection]);
 
   return (
     <div>
@@ -140,6 +148,7 @@ const WalletBalance = () => {
 Verify if a user has enough balance before uploading:
 
 ```typescript
+const durationInSeconds = 30 * 86400; // estimateStorageCost takes seconds
 const estimate = await client.estimateStorageCost(files, durationInSeconds);
 const solPrice = await client.getSolPrice();
 const costInUSD = estimate.sol * solPrice;
@@ -161,10 +170,11 @@ For automatic caching and revalidation in React, use [SWR](https://swr.vercel.ap
 
 ```typescript
 import useSWR from 'swr';
-import { useUpload } from '@toju.network/sol';
+import { useUpload, Environment } from '@toju.network/sol';
+
+const client = useUpload(Environment.testnet);
 
 const useSolPrice = ()=> {
-  const client = useUpload(Environment.testnet);
 
   const { data, error, isLoading } = useSWR(
     'sol-price',

@@ -28,8 +28,8 @@ Before you begin, ensure you have the following installed:
 ## Clone Repository
 
 ```bash
-git clone https://github.com/tojunetwork/afara.git
-cd Storacha-Solana-SDK
+git clone https://github.com/seetadev/IPFS-Solana-SDK.git
+cd IPFS-Solana-SDK
 pnpm install
 ```
 
@@ -71,8 +71,10 @@ cp .env.example .env
 Edit `.env` and fill in:
 - Resend API key ([get one here](https://resend.com))
 - Database credentials
-- Storacha keys
+- Pinata credentials (`PINATA_JWT`, `PINATA_GATEWAY`)
 - Admin keypair from script output
+
+To use the local validator (`Environment.local` in `@toju.network/sol`), also set `SOLANA_RPC_URL=http://127.0.0.1:8899` and `PORT=5040` in `.env` (the SDK's local API endpoint is `http://localhost:5040`; the server otherwise listens on 3000, which the UI dev server also uses). The server defaults to Solana testnet and sets up the storage program's config on the cluster it is pointed at, so without it the program on the local validator is never initialized and the deposit transaction fails with `AccountNotInitialized`.
 
 ## Start Development Servers
 
@@ -89,7 +91,7 @@ pnpm dev
 ```
 
 ```bash SDK
-cd sdk
+cd packages/sol
 pnpm build
 ```
 
@@ -125,7 +127,7 @@ solana airdrop 2
   </Accordion>
   
   <Accordion title="Cannot connect wallet">
-    - Make sure your wallet is set to testnet/devnet
+    - Make sure your wallet is set to testnet
     - Check that the test validator is running
     - Verify you have SOL in your wallet
   </Accordion>
