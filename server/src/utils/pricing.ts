@@ -3,7 +3,7 @@ import { configTable } from '../db/schema.js'
 import { getSolPrice } from '../services/price/sol-price.service.js'
 import { PaymentChain, QuoteInput } from '../types.js'
 import {
-  getAgentPriceInUSD,
+  getAgentPriceInMicroUsdc,
   getAmountInLamportsFromUSD,
   getAmountInUSD,
 } from './constant.js'
@@ -48,13 +48,12 @@ export const getQuoteForFileUpload = async ({
     return {
       effectiveDuration: durationInUnits,
       ratePerBytePerDay: RATE_PER_BYTE_PER_UNIT,
-      totalCost: Number(
-        getAgentPriceInUSD(
+      totalCost:
+        getAgentPriceInMicroUsdc(
           sizeInBytes,
           RATE_PER_BYTE_PER_UNIT,
           durationInUnits,
-        ).toFixed(6),
-      ),
+        ) / 1_000_000,
     }
 
   const effectiveDuration = Math.max(durationInUnits, MINIMUM_DURATION_UNIT)

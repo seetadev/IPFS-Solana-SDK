@@ -106,6 +106,8 @@ export interface OnChainDeposit {
 }
 
 export interface DepositResult extends Pick<UploadResult, 'message' | 'error'> {
+  /** with `payFirst`: the payment already made for this file, instead of instructions */
+  transactionHash?: string
   /** CID of the stored item */
   cid: string
   /** transaction instruction */
@@ -153,6 +155,20 @@ export interface CreateDepositArgs
   userEmail?: string
   /** Original directory name from browser (webkitRelativePath) for multi-file uploads */
   directoryName?: string
+  /**
+   * Build the CID and CAR in the browser, pay the deposit, then upload the CAR.
+   * The server pins only after it finds the deposit on chain. Default false
+   * (the file is sent to /upload/deposit and pinned before payment).
+   */
+  payFirst?: boolean
+}
+
+/** Arguments for finishing a paid `payFirst` upload */
+export interface ResumeUploadParams {
+  /** The same file(s) that were paid for, with the same names */
+  file: File[]
+  /** Signature of the deposit transaction */
+  signature: string
 }
 
 /** Arguments for renewing storage duration */

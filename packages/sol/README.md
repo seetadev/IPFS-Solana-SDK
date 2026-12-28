@@ -87,10 +87,10 @@ const client = useUpload(Environment.mainnet, 'https://api.toju.network', 'https
 | --- | --- | --- |
 | `mainnet` | `https://api.mainnet-beta.solana.com` | `https://api.toju.network` |
 | `testnet` | `https://api.testnet.solana.com` | `https://staging-api.toju.network` |
-| `devnet` | `https://api.devnet.solana.com` | `https://staging-api.toju.network` |
+| `devnet` (no payments) | `https://api.devnet.solana.com` | `https://staging-api.toju.network` |
 | `local` | `http://127.0.0.1:8899` (local validator) | `http://localhost:5040` |
 
-The API is picked in this order: `endpoint` if you pass it; the cluster named in `rpcUrl` (`mainnet`, `testnet`, `devnet` or a local host in the URL), because that is where your transactions go; `environment`. If `rpcUrl` and `environment` name different clusters, the SDK logs a warning. Staging runs on Solana testnet, so `devnet` currently also points at staging, which will not see devnet transactions. Use `testnet` with staging.
+The API is picked in this order: `endpoint` if you pass it; the cluster named in `rpcUrl` (`mainnet`, `testnet`, `devnet` or a local host in the URL), because that is where your transactions go; `environment`. If `rpcUrl` and `environment` name different clusters, the SDK logs a warning. The toju program is deployed on mainnet and testnet only, so payments on `devnet` fail before anything is signed with `devnet is not supported, use Environment.testnet`: `createDeposit` returns it as `error`, `renewStorageDuration` throws it. Use `testnet` for development. Passing `endpoint` (an API you run against your own devnet deployment) skips the check.
 
 ## Estimate cost
 
@@ -125,6 +125,34 @@ const result = await client.createDeposit({
 
 **Tip:** Check if the user's wallet balance covers the estimated cost before calling `createDeposit`.
 
+### Pay before uploading
+
+By default the files are uploaded and pinned before the payment. With `payFirst: true` the SDK computes the CID itself, pays, and only then uploads, so nothing is stored for an unpaid upload:
+
+```ts
+import { PaymentNotRecordedError } from '@toju.network/sol';
+
+const result = await client.createDeposit({
+  file: files,
+  durationDays: 30,
+  payer: publicKey,
+  payFirst: true,
+  signTransaction,
+});
+
+if (!result.success && result.signature) {
+  // paid, but not stored yet: upload the same files again, without a payment
+  try {
+    await client.resumeUpload({ file: files, signature: result.signature });
+  } catch (error) {
+    if (!(error instanceof PaymentNotRecordedError)) throw error;
+    // still not stored: keep error.signature and try again later
+  }
+}
+```
+
+If you lost the signature, call `createDeposit({ payFirst: true })` again with the same files and wallet: it finds the payment on chain and finishes the upload instead of paying again. An upload can hold up to 90 MiB and 20,000 IPFS blocks (about one per file, plus one per MiB); more is refused before the payment. The server has to support it, otherwise `result.error` says `This server does not accept pay-first uploads` and nothing is paid.
+
 ## Upload history
 
 ```ts
@@ -136,7 +164,7 @@ console.log(history.totalPages);
 console.log(history.next);       // URL of the next page, or null
 ```
 
-The response is `{ data, total, page, pageSize, totalPages, next, prev, userAddress }`. Each upload includes: file name, size, type, CID (`contentCid`), expiration date (`expiresAt`), deletion status (`active` | `warned` | `deleted`) and transaction hash.
+The response is `{ data, total, page, pageSize, totalPages, next, prev, userAddress }`. Each upload includes: file name, size, type, CID (`contentCid`), expiration date (`expiresAt`), deletion status (`pending` | `awaiting_car` | `importing_car` | `active` | `warned` | `deleted`) and transaction hash.
 
 ## Storage renewal
 

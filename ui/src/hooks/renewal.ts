@@ -10,6 +10,8 @@ export const useRenewalCost = (cid: string, duration: number) => {
 
   const { data, error, isLoading } = useSWR(key, async () => {
     const renewalCost = await client.getStorageRenewalCost(cid, duration)
+    // the SDK returns null when the server refuses, e.g. for an agent upload
+    if (!renewalCost) throw new Error('This file cannot be renewed with SOL')
     return renewalCost
   })
 

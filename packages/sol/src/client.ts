@@ -12,10 +12,12 @@ import {
   createDepositTxn,
   getStorageRenewalCost,
   renewStorageTxn,
+  resumeUploadTxn,
 } from './payment'
 import {
   ConfirmRenewalParams,
   CreateDepositArgs,
+  ResumeUploadParams,
   StorageRenewalCost,
   StorageRenewalParams,
   UploadResult,
@@ -57,6 +59,9 @@ function getApiForEnvironment(env: Environment): string | undefined {
       return undefined
   }
 }
+
+const DEVNET_UNSUPPORTED =
+  '@toju.network/sol: devnet is not supported, use Environment.testnet'
 
 const warned = new Set<string>()
 
@@ -107,7 +112,7 @@ export interface ClientOptions {
 export interface UploadParams
   extends Pick<
     CreateDepositArgs,
-    'signTransaction' | 'userEmail' | 'directoryName'
+    'signTransaction' | 'userEmail' | 'directoryName' | 'payFirst'
   > {
   /** Wallet public key of the payer */
   payer: PublicKey
@@ -128,10 +133,18 @@ export type DepositParams = UploadParams
 export class Client {
   private rpcUrl: string
   private apiEndpoint: string
+  /**
+   * The toju program is deployed on mainnet and testnet only, and the hosted
+   * APIs run against those, so a devnet payment can never land.
+   */
+  private isUnsupportedDevnet: boolean
 
   constructor(options: ClientOptions) {
     this.rpcUrl = options.rpcUrl || getRpcUrl(options.environment)
     this.apiEndpoint = resolveApiEndpoint(options, this.rpcUrl)
+    const cluster = getClusterFromRpc(this.rpcUrl) ?? options.environment
+    this.isUnsupportedDevnet =
+      cluster === Environment.devnet && !options.endpoint
   }
 
   /**
@@ -162,7 +175,17 @@ export class Client {
     signTransaction,
     userEmail,
     directoryName,
+    payFirst,
   }: UploadParams): Promise<UploadResult> {
+    if (this.isUnsupportedDevnet)
+      return {
+        success: false,
+        error: DEVNET_UNSUPPORTED,
+        signature: '' as UploadResult['signature'],
+        cid: '',
+        url: '',
+      }
+
     console.log('Creating deposit transaction with environment:', this.rpcUrl)
     // HTTP-only connection because proxies don't support WebSocket)
     // and disable WebSocket
@@ -182,9 +205,27 @@ export class Client {
         signTransaction,
         userEmail,
         directoryName,
+        payFirst,
       },
       this.apiEndpoint,
     )
+  }
+
+  /**
+   * Finishes a `payFirst` upload that was already paid, without a new payment.
+   * Use it when `createDeposit({ payFirst: true })` returns `success: false`
+   * together with a `signature`. Calling `createDeposit` again with the same
+   * files also works: it finds the payment on chain.
+   *
+   * @example
+   * const result = await client.createDeposit({ file, payFirst: true, ...rest })
+   * if (!result.success && result.signature)
+   *   await client.resumeUpload({ file, signature: result.signature })
+   *
+   * @throws {PaymentNotRecordedError} when the upload is still not finished
+   */
+  async resumeUpload(params: ResumeUploadParams): Promise<UploadResult> {
+    return await resumeUploadTxn(params, this.apiEndpoint)
   }
 
   /**
@@ -268,6 +309,8 @@ export class Client {
     payer,
     signTransaction,
   }: StorageRenewalParams): Promise<UploadResult> {
+    if (this.isUnsupportedDevnet) throw new Error(DEVNET_UNSUPPORTED)
+
     const connection = new Connection(this.rpcUrl, {
       commitment: 'confirmed',
       wsEndpoint: '',

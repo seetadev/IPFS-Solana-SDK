@@ -1,5 +1,6 @@
 import express, { type RequestHandler } from 'express'
 import multer from 'multer'
+import * as carController from '../controllers/car.controller.js'
 import * as agentController from '../controllers/agent.controller.js'
 import * as uploadsController from '../controllers/upload.controller.js'
 import { validateAgentQuery } from '../middlewares/agent-query.middleware.js'
@@ -35,8 +36,8 @@ export const uploadsRouter = express.Router()
 // reject a bad size or duration before the payment gate prices it
 uploadsRouter.post('/agent', validateAgentQuery)
 
-// x402 payment gate — applies only to POST /agent, passes through all other routes
-if (agentPaymentMiddleware) uploadsRouter.use(agentPaymentMiddleware)
+// x402 payment gate
+if (agentPaymentMiddleware) uploadsRouter.post('/agent', agentPaymentMiddleware)
 
 uploadsRouter.post(
   '/deposit',
@@ -62,6 +63,10 @@ uploadsRouter.post(
 )
 uploadsRouter.get('/history', uploadsController.getUploadHistory)
 uploadsRouter.post('/confirm', uploadsController.confirmUpload)
+uploadsRouter.post('/quote', carController.quoteCar)
+// no uploadLimiter: it would lock out a payer who has to retry. The handler
+// reads a body only for an upload that is paid for, within a memory budget.
+uploadsRouter.post('/car', carController.uploadCar)
 uploadsRouter.post('/fil/verify-payment', uploadsController.verifyUsdFcPayment)
 
 uploadsRouter.post('/agent', agentUpload, agentController.uploadAgentFile)

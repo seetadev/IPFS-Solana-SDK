@@ -56,6 +56,7 @@ jest.unstable_mockModule('../db/db.js', () => {
 })
 jest.unstable_mockModule('../services/storage/pinata.service.js', () => ({
   pinFiles: async () => CID,
+  isPinned: jest.fn(),
   unpinCID,
   gatewayUrl: () => '',
   getPinataUsage: jest.fn(),
