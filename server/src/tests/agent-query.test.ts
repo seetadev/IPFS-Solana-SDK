@@ -6,9 +6,8 @@ import express from 'express'
 
 // the middleware reads pricing config through db.ts, which needs a URL at load
 process.env.DATABASE_URL = 'postgresql://u:p@db.test/toju'
-const { MAX_AGENT_DURATION_DAYS, parseAgentQuery } = await import(
-  '../middlewares/agent-query.middleware.js'
-)
+const { MAX_AGENT_DURATION_DAYS, MAX_AGENT_FILE_BYTES, parseAgentQuery } =
+  await import('../middlewares/agent-query.middleware.js')
 
 const SIZE_MESSAGE = '"size" must be a positive number of bytes'
 const DURATION_MESSAGE = '"duration" must be a positive number of days'
@@ -42,6 +41,23 @@ describe('parseAgentQuery', () => {
     })
   })
 
+  it('accepts the maximum size', () => {
+    expect(
+      parseAgentQuery({ size: String(MAX_AGENT_FILE_BYTES), duration: '1' }),
+    ).toEqual({ size: MAX_AGENT_FILE_BYTES, duration: 1 })
+  })
+
+  it('rejects a size over the maximum', () => {
+    expect(
+      parseAgentQuery({
+        size: String(MAX_AGENT_FILE_BYTES + 1),
+        duration: '1',
+      }),
+    ).toEqual({
+      message: `"size" must be at most ${MAX_AGENT_FILE_BYTES} bytes`,
+    })
+  })
+
   it.each([
     ['missing', undefined],
     ['zero', '0'],
@@ -52,6 +68,9 @@ describe('parseAgentQuery', () => {
     ['empty', ''],
     ['repeated', ['10', '20']],
     ['beyond a safe integer', '9007199254740993'],
+    ['in exponent form', '1e9'],
+    ['hexadecimal', '0x10'],
+    ['Infinity', 'Infinity'],
   ])('rejects a size that is %s', (_, size) => {
     expect(parseAgentQuery({ size, duration: '30' })).toEqual({
       message: SIZE_MESSAGE,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import * as Sentry from '@sentry/node'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
 import { uploads } from '../db/schema.js'
@@ -41,6 +41,13 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
       return res.status(400).json({ message: query.message })
     const { size, duration } = query
 
+    // the price was computed from size; the route stops larger files, this
+    // stops smaller ones (no settlement happens on a 400)
+    if (file.size !== size)
+      return res.status(400).json({
+        message: `"size" is ${size} but the uploaded file is ${file.size} bytes`,
+      })
+
     const fileMap: Record<string, Uint8Array> = {
       [file.originalname]: new Uint8Array(file.buffer),
     }
@@ -50,10 +57,15 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     const existing = await db
       .select()
       .from(uploads)
-      .where(eq(uploads.contentCid, computedCID))
+      .where(
+        and(
+          eq(uploads.contentCid, computedCID),
+          isNotNull(uploads.transactionHash),
+        ),
+      )
       .limit(1)
 
-    if (existing.length > 0 && existing[0].transactionHash)
+    if (existing.length > 0)
       return res.status(409).json({
         message: 'This file has already been uploaded',
         cid: existing[0].contentCid,
