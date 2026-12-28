@@ -7,12 +7,14 @@ import {
   getAbandonedPendingUploads,
   getExpiredDeposits,
   getUploadsGroupedByEmail,
+  isCidInUse,
   updateDeletionStatus,
 } from '../db/uploads.js'
 import { sendBatchExpirationWarningEmail } from '../services/email/resend.service.js'
 import { unpinCID } from '../services/storage/pinata.service.js'
 import { UsageService } from '../services/usage/usage.service.js'
 import { logger } from '../utils/logger.js'
+import { daysPaidFor, getDeposit } from '../utils/solana/deposit-pda.js'
 
 /**
  * Checks for uploads needing expiration warnings and sends batched emails
@@ -134,7 +136,8 @@ export const deleteExpiredUploads = async (_req: Request, res: Response) => {
           status: deposit.deletionStatus,
         })
 
-        await unpinCID(deposit.contentCid)
+        if (!(await isCidInUse(deposit.contentCid, deposit.id)))
+          await unpinCID(deposit.contentCid)
         await updateDeletionStatus(deposit.id, 'deleted')
         logger.info('Successfully deleted this upload', {
           depositId: deposit.id,
@@ -165,6 +168,13 @@ export const deleteExpiredUploads = async (_req: Request, res: Response) => {
   }
 }
 
+/** True when the wallet's deposit account already pays for this pending upload. */
+const isPaidOnChain = async (record: typeof uploads.$inferSelect) => {
+  if ((record.paymentChain ?? 'sol') !== 'sol') return false
+  const deposit = await getDeposit(record.depositKey, record.contentCid)
+  return deposit !== null && (await daysPaidFor(record, deposit)) > 0
+}
+
 /**
  * Unpins and removes pending uploads that were never paid for.
  * Runs daily — cleans up files pinned during deposit but abandoned before payment.
@@ -187,7 +197,15 @@ export const deleteAbandonedUploads = async (_req: Request, res: Response) => {
 
     for (const record of abandoned) {
       try {
-        await unpinCID(record.contentCid)
+        if (await isPaidOnChain(record)) {
+          logger.warn('Keeping an upload that is paid for but not confirmed', {
+            id: record.id,
+            cid: record.contentCid,
+          })
+          continue
+        }
+        if (!(await isCidInUse(record.contentCid, record.id)))
+          await unpinCID(record.contentCid)
         await db.delete(uploads).where(eq(uploads.id, record.id))
         logger.info('Removed abandoned upload', {
           id: record.id,

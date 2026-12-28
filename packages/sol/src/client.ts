@@ -6,12 +6,15 @@ import {
   getEndpointForRpc,
   ONE_BILLION_LAMPORTS,
 } from './constants'
+import { responseError } from './errors'
 import {
+  confirmRenewalTxn,
   createDepositTxn,
   getStorageRenewalCost,
   renewStorageTxn,
 } from './payment'
 import {
+  ConfirmRenewalParams,
   CreateDepositArgs,
   StorageRenewalCost,
   StorageRenewalParams,
@@ -217,7 +220,8 @@ export class Client {
       `${this.apiEndpoint}/pricing/quote?size=${fileSizeInBytes}&duration=${durationInDays}`,
     )
 
-    if (!response.ok) throw new Error('Failed to get storage cost estimate')
+    if (!response.ok)
+      throw await responseError(response, 'Failed to get storage cost estimate')
 
     const { quote } = await response.json()
     const totalLamports = quote.totalCost
@@ -275,6 +279,8 @@ export class Client {
    * });
    *
    * @returns {Promise<UploadResult>} Result of the renewal transaction
+   * @throws {PaymentNotRecordedError} when the payment was sent but may not be
+   *   recorded. Retry with {@link Client.confirmRenewal}, not a new renewal.
    */
   async renewStorageDuration({
     cid,
@@ -303,6 +309,22 @@ export class Client {
   }
 
   /**
+   * Records a renewal that was already paid, without a new payment. Use it when
+   * `renewStorageDuration` throws a `PaymentNotRecordedError`.
+   *
+   * @example
+   * try {
+   *   await client.renewStorageDuration({ cid, duration, payer, signTransaction })
+   * } catch (err) {
+   *   if (!(err instanceof PaymentNotRecordedError)) throw err
+   *   await client.confirmRenewal({ cid, duration, signature: err.signature })
+   * }
+   */
+  async confirmRenewal(params: ConfirmRenewalParams): Promise<UploadResult> {
+    return await confirmRenewalTxn(params, this.apiEndpoint)
+  }
+
+  /**
    * Gets the current SOL/USD price
    *
    * @example
@@ -313,7 +335,8 @@ export class Client {
    */
   async getSolPrice(): Promise<number> {
     const request = await fetch(`${this.apiEndpoint}/pricing/sol`)
-    if (!request.ok) throw new Error("Couldn't fetch SOL price")
+    if (!request.ok)
+      throw await responseError(request, "Couldn't fetch SOL price")
     const data = await request.json()
     return data.price
   }
