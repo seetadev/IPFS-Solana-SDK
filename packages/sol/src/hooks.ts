@@ -6,7 +6,9 @@ export const useUpload = (
   rpcUrl?: string,
 ) => {
   const client = new Client({
-    environment: environment || 'testnet',
+    // with only an RPC URL, leave the environment out so that the client takes
+    // the cluster from the URL instead of assuming testnet
+    environment: environment || (rpcUrl ? undefined : Environment.testnet)!,
     ...(endpoint && { endpoint }),
     ...(rpcUrl && { rpcUrl }),
   })

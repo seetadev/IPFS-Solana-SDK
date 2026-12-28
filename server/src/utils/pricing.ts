@@ -58,28 +58,29 @@ export const getQuoteForFileUpload = async ({
 
   const effectiveDuration = Math.max(durationInUnits, MINIMUM_DURATION_UNIT)
 
-  let totalCost: number
+  // the USDFC deposit route charges for the duration as sent, with no minimum
+  if (chain === 'fil')
+    return {
+      effectiveDuration: durationInUnits,
+      ratePerBytePerDay: RATE_PER_BYTE_PER_UNIT,
+      totalCost: getAmountInUSD(
+        sizeInBytes,
+        RATE_PER_BYTE_PER_UNIT,
+        durationInUnits,
+      ),
+    }
 
-  if (chain === 'fil') {
-    totalCost = getAmountInUSD(
-      sizeInBytes,
-      RATE_PER_BYTE_PER_UNIT,
-      effectiveDuration,
-    )
-  } else {
-    const solPrice = await getSolPrice()
-    totalCost = getAmountInLamportsFromUSD(
-      sizeInBytes,
-      RATE_PER_BYTE_PER_UNIT,
-      effectiveDuration,
-      solPrice,
-    )
-  }
+  const solPrice = await getSolPrice()
 
   return {
     effectiveDuration,
     ratePerBytePerDay: RATE_PER_BYTE_PER_UNIT,
-    totalCost,
+    totalCost: getAmountInLamportsFromUSD(
+      sizeInBytes,
+      RATE_PER_BYTE_PER_UNIT,
+      effectiveDuration,
+      solPrice,
+    ),
   }
 }
 

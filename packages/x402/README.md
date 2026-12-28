@@ -77,8 +77,10 @@ const client = createAgentClient({ chain: 'solana', signer, environment: 'mainne
 ## Environments
 
 ```ts
-const client = createAgentClient({ privateKey, environment: 'sepolia' })  // Base Sepolia (testnet)
-const client = createAgentClient({ privateKey, environment: 'mainnet' })  // Base Mainnet
+import { createAgentClient } from '@toju.network/x402'
+
+const sepolia = createAgentClient({ privateKey, environment: 'sepolia' }) // Base Sepolia (testnet)
+const mainnet = createAgentClient({ privateKey, environment: 'mainnet' }) // Base Mainnet
 ```
 
 | `environment` | API | `chain: 'base'` (default) | `chain: 'solana'` |
@@ -130,7 +132,7 @@ USDC uses 6 decimal places on Base and Solana.
 - [Documentation](https://docs.toju.network)
 - [Pricing](https://docs.toju.network/pricing)
 - [x402 Protocol](https://x402.org)
-- [GitHub](https://github.com/tojunetwork/afara)
+- [GitHub](https://github.com/seetadev/IPFS-Solana-SDK)
 
 ## Contributing
 

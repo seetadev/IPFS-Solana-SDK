@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import * as Sentry from '@sentry/node'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { Request, Response } from 'express'
 import { db } from '../db/db.js'
 import { uploads } from '../db/schema.js'
@@ -57,10 +57,15 @@ export const uploadAgentFile = async (req: Request, res: Response) => {
     const existing = await db
       .select()
       .from(uploads)
-      .where(eq(uploads.contentCid, computedCID))
+      .where(
+        and(
+          eq(uploads.contentCid, computedCID),
+          isNotNull(uploads.transactionHash),
+        ),
+      )
       .limit(1)
 
-    if (existing.length > 0 && existing[0].transactionHash)
+    if (existing.length > 0)
       return res.status(409).json({
         message: 'This file has already been uploaded',
         cid: existing[0].contentCid,
