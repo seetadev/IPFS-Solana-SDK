@@ -20,6 +20,7 @@
   "type": "module",
   "devDependencies": {
     "@babel/core": "^7.29.0",
+    "@jest/globals": "^30.3.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",

@@ -42,7 +42,7 @@ Renewal prevents data loss by extending the expiration date.
   </Step>
   
   <Step title="New Expiration Set">
-    The file's expiration date is updated immediately
+    Once the payment is confirmed on chain, the server records it and updates the file's expiration date
   </Step>
 </Steps>
 
@@ -51,8 +51,10 @@ Renewal prevents data loss by extending the expiration date.
 Renewal costs are calculated similarly to initial uploads:
 
 ```
-Renewal Cost (SOL) = (File Size in MB × Additional Days × Base Rate) + Transaction Fee
+Renewal Cost (USD) = File Size in bytes × Additional Days × Rate per byte per day
 ```
+
+For SOL the USD cost is converted to lamports at the current SOL/USD price. Network transaction fees are paid separately.
 
 The cost is **proportional** to:
 - How large the file is
@@ -114,11 +116,17 @@ sequenceDiagram
     UI->>Server: Get renewal cost (CID, duration)
     Server-->>UI: Return cost & new expiration
     User->>UI: Confirm renewal
-    UI->>Solana: Create renewal transaction
-    Solana-->>Server: Confirm payment
+    UI->>Server: Request renewal transaction
+    Server-->>UI: Return instructions
+    User->>UI: Sign transaction
+    UI->>Solana: Send payment
+    Solana-->>UI: Confirm payment
+    UI->>Server: Submit transaction signature
     Server->>Database: Update expiration date
-    Server-->>User: Renewal successful
+    Server-->>UI: Renewal successful
 ```
+
+If the last step fails, the renewal is paid but not recorded. Do not pay again: the signature is enough to [finish it](/sdk/renewal#finish-a-paid-renewal).
 
 ## Email Notifications
 
@@ -182,10 +190,11 @@ This creates a complete history of your file's storage lifecycle.
 </Warning>
 
 Other limitations:
-- Minimum extension: 7 days (we're looking into making this flexible. So, do not fret.)
+- Extend by any whole number of days, 1 or more.
 - Must have sufficient SOL in wallet
 - Can only renew your own uploads
 - Cannot renew before initial upload completes
+- Uploads paid by an agent with USDC cannot be renewed with SOL
 
 ## Best Practices
 
@@ -212,27 +221,33 @@ Other limitations:
 Quick example of renewing storage programmatically:
 
 ```typescript
-import { useDeposit } from '@toju.network/sol';
+import { useUpload, Environment, PaymentNotRecordedError } from '@toju.network/sol';
 
-const client = useDeposit('testnet');
+const client = useUpload(Environment.testnet);
 
-// Get renewal cost quote
+// Get renewal cost quote (returns null if the request fails)
 const quote = await client.getStorageRenewalCost(cid, 30); // 30 additional days
 
-console.log(`Current expiration: ${quote.currentExpirationDate}`);
-console.log(`New expiration: ${quote.newExpirationDate}`);
-console.log(`Cost: ${quote.costInSOL} SOL`);
+if (quote) {
+  console.log(`Current expiration: ${quote.currentExpirationDate}`);
+  console.log(`New expiration: ${quote.newExpirationDate}`);
+  console.log(`Cost: ${quote.costInSOL} SOL`);
+}
 
-// Proceed with renewal
-const result = await client.renewStorageDuration({
-  cid,
-  additionalDays: 30,
-  payer: publicKey,
-  signTransaction
-});
-
-if (result.success) {
+// Proceed with renewal (duration is in days). It resolves once the renewal
+// is paid and recorded, and throws otherwise.
+try {
+  await client.renewStorageDuration({
+    cid,
+    duration: 30,
+    payer: publicKey,
+    signTransaction,
+  });
   console.log('Renewal successful!');
+} catch (error) {
+  if (!(error instanceof PaymentNotRecordedError)) throw error;
+  // Already sent: do not renew again. Retry this with the signature instead
+  await client.confirmRenewal({ cid, duration: 30, signature: error.signature });
 }
 ```
 
