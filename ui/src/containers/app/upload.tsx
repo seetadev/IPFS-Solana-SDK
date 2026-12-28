@@ -139,19 +139,21 @@ export const Upload = () => {
     solanaRpcUrl,
   })
 
-  const { totalCost: solCost, isLoading: isSolCostLoading } = useStorageCost(
+  const solQuote = useStorageCost(
     selectedChain === 'sol' ? selectedFiles : [],
     isValidDuration ? parsedDuration : 0,
   )
-  const { totalCost: usdfcCost, isLoading: isUsdfcCostLoading } =
-    useUsdfcStorageCost(
-      selectedChain === 'fil' ? selectedFiles : [],
-      isValidDuration ? parsedDuration : 0,
-    )
+  const usdfcQuote = useUsdfcStorageCost(
+    selectedChain === 'fil' ? selectedFiles : [],
+    isValidDuration ? parsedDuration : 0,
+  )
 
-  const totalCost = selectedChain === 'sol' ? solCost : usdfcCost
-  const isCostLoading =
-    selectedChain === 'sol' ? isSolCostLoading : isUsdfcCostLoading
+  // totalCost is 0 when the quote failed, so check costError before using it
+  const {
+    totalCost,
+    isLoading: isCostLoading,
+    error: costError,
+  } = selectedChain === 'sol' ? solQuote : usdfcQuote
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -165,6 +167,10 @@ export const Upload = () => {
 
   const performUpload = async () => {
     closeConnectionWarning()
+    if (costError) {
+      toast.error(`Could not get a price: ${costError.message}`)
+      return
+    }
     setState('uploading')
     uploadStartTime.current = Date.now()
 
@@ -396,9 +402,10 @@ export const Upload = () => {
       ? balance !== null && totalCost > balance
       : usdfcBalanceNum !== null && totalCost > usdfcBalanceNum
   const isUploadDisabled =
-    selectedChain === 'sol'
-      ? !isAuthenticated || state === 'uploading' || hasInsufficientBalance
-      : !filAddress || state === 'uploading' || hasInsufficientBalance
+    (selectedChain === 'sol' ? !isAuthenticated : !filAddress) ||
+    state === 'uploading' ||
+    hasInsufficientBalance ||
+    !!costError
 
   const networkDisplay = network
 
@@ -505,6 +512,16 @@ export const Upload = () => {
                   <VStack spacing="0" align="flex-end">
                     {isCostLoading ? (
                       <StorageCostSkeleton />
+                    ) : costError ? (
+                      <Text
+                        role="alert"
+                        fontSize="var(--font-size-sm)"
+                        color="var(--error)"
+                        textAlign="right"
+                      >
+                        {costError.message}. Check the storage duration and try
+                        again.
+                      </Text>
                     ) : (
                       <>
                         <Text
@@ -622,7 +639,9 @@ export const Upload = () => {
                 ? 'Uploading...'
                 : hasInsufficientBalance
                   ? 'Insufficient Balance'
-                  : 'Upload & Deposit'}
+                  : costError
+                    ? 'Price Unavailable'
+                    : 'Upload & Deposit'}
             </Button>
           </VStack>
         )}
