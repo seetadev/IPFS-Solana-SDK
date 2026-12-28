@@ -87,24 +87,6 @@ export const getAmountInUSD = (
   return fileSize * duration * rateInUSD
 }
 
-// floor for the agent route price, so tiny files never price at zero
-const AGENT_MIN_PRICE_USD = 0.000001
-
-/**
- * Price of an upload on the x402 agent route, in USD.
- * This is the amount the route charges, with a $0.000001 floor.
- * @param fileSize - file size in bytes
- * @param rateInUSD - rate per byte per day in USD
- * @param duration - storage duration in days
- * @returns price in USD
- */
-export const getAgentPriceInUSD = (
-  fileSize: number,
-  rateInUSD: number,
-  duration: number,
-): number =>
-  Math.max(getAmountInUSD(fileSize, rateInUSD, duration), AGENT_MIN_PRICE_USD)
-
 /**
  *
  * @param lamports
@@ -112,3 +94,23 @@ export const getAgentPriceInUSD = (
  */
 export const getAmountInSOL = (lamports: number): number =>
   lamports / ONE_BILLION_LAMPORTS
+
+/**
+ * What POST /upload/agent charges, in micro-USDC (USDC has 6 decimals),
+ * with a 1 micro-USDC floor so tiny files never price at zero.
+ * The x402 middleware charges this amount and the handler stores it, so
+ * `deposit_amount` equals the on-chain transfer.
+ * @param fileSize - file size in bytes
+ * @param rateInUSD - rate per byte per day in USD
+ * @param duration - storage duration in days
+ * @returns price in micro-USDC
+ */
+export const getAgentPriceInMicroUsdc = (
+  fileSize: number,
+  rateInUSD: number,
+  duration: number,
+): number =>
+  Math.max(
+    Math.round(getAmountInUSD(fileSize, rateInUSD, duration) * 1_000_000),
+    1,
+  )

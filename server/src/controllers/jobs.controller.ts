@@ -11,6 +11,7 @@ import {
   updateDeletionStatus,
 } from '../db/uploads.js'
 import { sendBatchExpirationWarningEmail } from '../services/email/resend.service.js'
+import { isCardUploadAlive } from '../services/stripe/stripe.service.js'
 import { unpinCID } from '../services/storage/pinata.service.js'
 import { UsageService } from '../services/usage/usage.service.js'
 import { logger } from '../utils/logger.js'
@@ -168,8 +169,12 @@ export const deleteExpiredUploads = async (_req: Request, res: Response) => {
   }
 }
 
-/** True when the wallet's deposit account already pays for this pending upload. */
-const isPaidOnChain = async (record: typeof uploads.$inferSelect) => {
+/**
+ * True when this pending upload is already paid for, by the wallet's deposit
+ * account or by card, or its card checkout can still be paid.
+ */
+const isPaidOrPayable = async (record: typeof uploads.$inferSelect) => {
+  if (record.paymentChain === 'stripe') return isCardUploadAlive(record.id)
   if ((record.paymentChain ?? 'sol') !== 'sol') return false
   const deposit = await getDeposit(record.depositKey, record.contentCid)
   return deposit !== null && (await daysPaidFor(record, deposit)) > 0
@@ -197,8 +202,8 @@ export const deleteAbandonedUploads = async (_req: Request, res: Response) => {
 
     for (const record of abandoned) {
       try {
-        if (await isPaidOnChain(record)) {
-          logger.warn('Keeping an upload that is paid for but not confirmed', {
+        if (await isPaidOrPayable(record)) {
+          logger.warn('Keeping an upload that is paid for or still can be', {
             id: record.id,
             cid: record.contentCid,
           })

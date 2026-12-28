@@ -11,10 +11,16 @@ import {
   verifyErc20Transfer,
 } from '../services/fil/verify.service.js'
 import { getSolPrice } from '../services/price/sol-price.service.js'
+import {
+  getChargeCents,
+  openCheckout,
+  stripe,
+} from '../services/stripe/stripe.service.js'
 import { PaginationContext } from '../types.js'
 import {
   DAY_TIME_IN_SECONDS,
   getAmountInLamportsFromUSD,
+  getAmountInUSD,
   getDaysForUSD,
 } from '../utils/constant.js'
 import { checkDepositDuration } from '../utils/duration.js'
@@ -840,5 +846,165 @@ export const verifyUsdFcPayment = async (req: Request, res: Response) => {
     return res.status(500).json({
       message: 'Error verifying USDFC payment',
     })
+  }
+}
+
+/**
+ * Pins the files, records a pending upload and returns a Stripe Checkout URL
+ * for a card payment. The upload becomes active when the Stripe webhook
+ * (POST /webhooks/stripe) reports the session as paid.
+ */
+export const depositStripe = async (req: Request, res: Response) => {
+  try {
+    if (!stripe)
+      return res.status(404).json({ message: 'Card payments are not enabled' })
+
+    const { totalSize, fileMap, fileArray } = fileBuilder(req.files)
+    const { userAddress, duration, userEmail, directoryName } = req.body
+
+    if (
+      typeof userAddress !== 'string' ||
+      !userAddress ||
+      userAddress.length > 44
+    )
+      return res
+        .status(400)
+        .json({ message: 'userAddress is required (max 44 characters)' })
+
+    const { ratePerBytePerDay, minDurationDays } = await getPricingConfig()
+    const durationCheck = checkDepositDuration(duration, minDurationDays)
+    if (!durationCheck.ok)
+      return res.status(400).json({ message: durationCheck.message })
+    const duration_days = durationCheck.days
+
+    if (
+      userEmail &&
+      (typeof userEmail !== 'string' || !EMAIL_RE.test(userEmail))
+    )
+      return res.status(400).json({ message: 'Invalid email address' })
+    const sanitizedEmail = userEmail
+      ? userEmail.trim().slice(0, 254)
+      : undefined
+
+    const { priceCents, chargeCents } = getChargeCents(
+      getAmountInUSD(totalSize, ratePerBytePerDay, duration_days),
+    )
+    if (!Number.isSafeInteger(chargeCents) || priceCents <= 0)
+      throw new Error(`Invalid deposit amount calculated: ${priceCents}`)
+
+    const pinnedCID = await pinFiles(
+      fileMap,
+      fileArray.length === 1
+        ? fileArray[0].originalname
+        : directoryName || `dir-${Date.now()}`,
+    )
+
+    const rows = await db
+      .select()
+      .from(uploads)
+      .where(eq(uploads.contentCid, pinnedCID))
+      .orderBy(uploads.id)
+
+    // an upload that expired and was removed can be bought again: there is no
+    // card renewal
+    const confirmed = rows.find(
+      (row) => row.transactionHash && row.deletionStatus !== 'deleted',
+    )
+    if (confirmed)
+      return res.status(409).json({
+        message: 'This file has already been uploaded',
+        cid: confirmed.contentCid,
+        expiresAt: confirmed.expiresAt,
+      })
+
+    // every payer has their own pending row, see deposit()
+    const own = rows.filter(
+      (row) =>
+        row.paymentChain === 'stripe' &&
+        row.depositKey === userAddress &&
+        !row.transactionHash,
+    )
+
+    Sentry.setTag('operation', 'deposit-stripe')
+    Sentry.setTag('payment_chain', 'stripe')
+
+    const fileName =
+      fileArray.length === 1 ? fileArray[0].originalname : directoryName || null
+    const request = {
+      depositAmount: chargeCents,
+      durationDays: duration_days,
+      expiresAt: getExpiryDate(duration_days),
+      userEmail: sanitizedEmail || null,
+      fileName,
+      fileType: fileArray.length === 1 ? fileArray[0].mimetype : 'directory',
+      fileSize: totalSize,
+    }
+
+    const checkoutUrl = await openCheckout(
+      {
+        cid: pinnedCID,
+        depositKey: userAddress,
+        durationDays: duration_days,
+        priceCents,
+        chargeCents,
+        fileName,
+        email: sanitizedEmail,
+      },
+      own,
+      async () => {
+        const [saved] =
+          own.length > 0
+            ? await db
+                .update(uploads)
+                .set(request)
+                .where(
+                  and(
+                    eq(uploads.id, own[0].id),
+                    isNull(uploads.transactionHash),
+                  ),
+                )
+                .returning()
+            : await db
+                .insert(uploads)
+                .values({
+                  ...request,
+                  contentCid: pinnedCID,
+                  depositKey: userAddress,
+                  depositSlot: 0,
+                  lastClaimedSlot: 0,
+                  createdAt: new Date().toISOString(),
+                  transactionHash: null,
+                  deletionStatus: 'pending',
+                  warningSentAt: null,
+                  paymentChain: 'stripe',
+                  paymentToken: 'USD',
+                })
+                .returning()
+        if (!saved) throw new Error('The upload was paid for or removed')
+        return saved
+      },
+    )
+
+    if (!checkoutUrl)
+      return res.status(409).json({
+        message: 'This file has already been paid for',
+        cid: pinnedCID,
+      })
+
+    return res.status(200).json({
+      message: 'Checkout ready - pay by card to finalize upload',
+      cid: pinnedCID,
+      checkoutUrl,
+      priceCents,
+      chargeCents,
+      fileCount: fileArray.length,
+      totalSize,
+    })
+  } catch (error) {
+    Sentry.captureException(error)
+    logger.error('Error making Stripe deposit', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return res.status(400).json({ message: 'Error making Stripe deposit' })
   }
 }
