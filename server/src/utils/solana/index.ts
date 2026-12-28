@@ -30,7 +30,7 @@ interface ConfigAccount {
 const SOLANA_RPC_URL =
   process.env.SOLANA_RPC_URL || 'https://api.testnet.solana.com'
 
-const connection = new Connection(SOLANA_RPC_URL, 'confirmed')
+export const connection = new Connection(SOLANA_RPC_URL, 'confirmed')
 
 let ADMIN_KEYPAIR: Keypair | null = null
 let CACHED_IDL: any = null
@@ -39,7 +39,7 @@ let PROGRAM_ID: web3.PublicKey | null = null
 /**
  * Loads the IDL and sets up the program ID
  */
-async function getIdlAndProgramId() {
+export async function getIdlAndProgramId() {
   if (!CACHED_IDL) {
     if (!process.env.SOLANA_PROGRAM_IDL) {
       throw new Error('❌ SOLANA_PROGRAM_IDL environment variable is not set')

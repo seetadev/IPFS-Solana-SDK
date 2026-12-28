@@ -77,10 +77,27 @@ describe('AgentClient.estimateStorageCost', () => {
     assert.deepEqual(cost, { usdc: '0.123457', usd: '0.12' })
   })
 
-  it('throws when the server responds non-OK', async () => {
-    mockFetch(() => json({}, 500))
-    await assert.rejects(client().estimateStorageCost(1, 1), {
-      message: 'Failed to get storage cost estimate',
+  it('throws with the server message and status when the server rejects', async () => {
+    mockFetch(() =>
+      json({ message: 'Minimum storage duration is 7 days' }, 400),
+    )
+    await assert.rejects(client().estimateStorageCost(1, 3), {
+      message:
+        'Failed to get storage cost estimate: Minimum storage duration is 7 days (HTTP 400)',
+    })
+  })
+
+  it('reads an `error` field when there is no `message`', async () => {
+    mockFetch(() => json({ error: 'Who goes you?!' }, 403))
+    await assert.rejects(client().estimateStorageCost(1, 30), {
+      message: 'Failed to get storage cost estimate: Who goes you?! (HTTP 403)',
+    })
+  })
+
+  it('falls back to the fixed message when the body is not JSON', async () => {
+    mockFetch(() => new Response('<html>Bad Gateway</html>', { status: 502 }))
+    await assert.rejects(client().estimateStorageCost(1, 30), {
+      message: 'Failed to get storage cost estimate (HTTP 502)',
     })
   })
 })
