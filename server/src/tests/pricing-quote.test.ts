@@ -1,7 +1,7 @@
 import type { HTTPRequestContext } from '@x402/core/server'
 import type { Request, Response } from 'express'
 import {
-  getAgentPriceInUSD,
+  getAgentPriceInMicroUsdc,
   getAmountInLamportsFromUSD,
   getAmountInUSD,
 } from '../utils/constant.js'
@@ -234,7 +234,7 @@ describe('GET /pricing/quote', () => {
     expect(res.statusCode).toBe(200)
     expect(res.body).toMatchObject({
       success: true,
-      quote: { totalCost: getAgentPriceInUSD(1_000_000, RATE, 30) },
+      quote: { totalCost: getAgentPriceInMicroUsdc(1_000_000, RATE, 30) / 1e6 },
     })
   })
 })
