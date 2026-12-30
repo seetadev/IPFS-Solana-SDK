@@ -238,7 +238,7 @@ export const UploadHistory = () => {
                   >
                     <Text color="var(--text-tertiary)">Cost</Text>
                     <Text color="var(--text-muted)">
-                      {file.cost.toFixed(6)} SOL
+                      {file.cost.toFixed(6)} {file.token}
                     </Text>
                   </HStack>
 

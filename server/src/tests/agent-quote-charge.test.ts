@@ -11,7 +11,11 @@ const SIZE = 1_500_000
 const DAYS = 7
 const RATE = '3e-12'
 
-const PAY_ON = [['base', 'eip155:84532']] as const
+const FEE_PAYER = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM'
+const PAY_ON = [
+  ['base', 'eip155:84532'],
+  ['solana', 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'],
+] as const
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -49,6 +53,7 @@ describe('agent quote, charge and stored amount', () => {
     process.env.DATABASE_URL = 'postgresql://u:p@db.test/toju'
     process.env.PINATA_JWT = 'x'
     process.env.BASE_USDC_WALLET = `0x${'1'.repeat(40)}`
+    process.env.SOLANA_USDC_WALLET = FEE_PAYER
     globalThis.fetch = (async (
       input: Parameters<typeof fetch>[0],
       init?: RequestInit,
@@ -60,6 +65,7 @@ describe('agent quote, charge and stored amount', () => {
             x402Version: 2,
             scheme: 'exact',
             network,
+            extra: { feePayer: FEE_PAYER },
           })),
           extensions: [],
           signers: {},
