@@ -84,6 +84,8 @@ const requestLogFormat: FormatFn<Request, Response> = (tokens, req, res) => {
 }
 
 app.use(morgan(requestLogFormat, { stream: logger.stream }))
+// before the limiter: the host polls it, and a 429 would make it restart the server
+app.use('/health', serverRouter)
 app.use(apiLimiter)
 
 app.use('/console', consoleRouter)
@@ -91,7 +93,6 @@ app.use('/upload', uploadsRouter)
 app.use('/storage', storageRouter)
 app.use('/solana', solanaRouter)
 app.use('/jobs', jobsRouter)
-app.use('/health', serverRouter)
 app.use('/pricing', pricingRouter)
 app.use('/transactions', transactionsRouter)
 
