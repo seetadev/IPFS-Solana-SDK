@@ -157,7 +157,7 @@ export const Transactions = () => {
                     <HStack spacing="0.5em">
                       <Text color="var(--text-tertiary)">Date:</Text>
                       <Text color="var(--text-muted)">
-                        {new Date(file.uploadedAt).toLocaleString()}
+                        {new Date(file.uploadedAt).toLocaleDateString()}
                       </Text>
                     </HStack>
 
