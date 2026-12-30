@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
+import { Keypair, Transaction } from '@solana/web3.js'
 import { Client, Environment, getRpcUrl } from '../src/client'
 import { getEndpointForRpc } from '../src/constants'
 import { useUpload } from '../src/hooks'
@@ -86,6 +87,62 @@ describe('API endpoint from environment', () => {
   it('does not warn when the environment is known', async () => {
     await apiOf(new Client({ environment: Environment.testnet }))
     assert.equal(warnings.length, 0)
+  })
+})
+
+describe('devnet', () => {
+  let signed = 0
+  const payment = {
+    payer: Keypair.generate().publicKey,
+    signTransaction: async (tx: Transaction) => {
+      signed++
+      return tx
+    },
+  }
+  const deposit = (client: Client) =>
+    client.createDeposit({
+      ...payment,
+      file: [new File(['x'], 'x.txt')],
+      durationDays: 30,
+    })
+  const renew = (client: Client) =>
+    client.renewStorageDuration({ ...payment, cid: 'bafy', duration: 30 })
+
+  it('fails payments with a clear error before any request or signature', async () => {
+    for (const options of [
+      { environment: Environment.devnet },
+      {
+        environment: Environment.testnet,
+        rpcUrl: 'https://devnet.rpc.example',
+      },
+    ]) {
+      const client = new Client(options)
+      const result = await deposit(client)
+      assert.equal(result.success, false)
+      assert.match(result.error ?? '', /use Environment.testnet/)
+      await assert.rejects(renew(client), /use Environment.testnet/)
+    }
+    assert.equal(urls.length, 0)
+    assert.equal(signed, 0)
+  })
+
+  it('still reads prices', async () => {
+    const client = new Client({ environment: Environment.devnet })
+    assert.equal(await client.getSolPrice(), 1)
+  })
+
+  it('allows payments with an explicit endpoint, for an API you run on devnet', async () => {
+    const client = new Client({
+      environment: Environment.devnet,
+      endpoint: 'https://api.test.invalid',
+    })
+    // the stubbed API has no instructions, so both stop after asking it
+    await deposit(client)
+    await renew(client).catch(() => {})
+    assert.deepEqual(urls, [
+      'https://api.test.invalid/upload/deposit',
+      'https://api.test.invalid/storage/renew',
+    ])
   })
 })
 
