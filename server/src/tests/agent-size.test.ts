@@ -15,6 +15,7 @@ describe('POST /upload/agent file size', () => {
 
   beforeAll(async () => {
     process.env.DATABASE_URL = 'postgresql://u:p@db.test/toju'
+    process.env.PINATA_JWT = 'test'
     delete process.env.BASE_USDC_WALLET
     globalThis.fetch = (async (
       input: Parameters<typeof fetch>[0],
@@ -129,7 +130,7 @@ describe('POST /upload/agent file size', () => {
 
   it('lets a file of exactly the priced size through to storage', async () => {
     const res = await upload(10, 10)
-    // past the size checks: the stubbed database makes it fail with a 500
+    // past the size checks: the stubbed Pinata makes it fail with a 500
     expect(res.status).toBe(500)
     expect(fetched.length).toBeGreaterThan(0)
   })
