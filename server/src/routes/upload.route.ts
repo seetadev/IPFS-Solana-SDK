@@ -4,9 +4,8 @@ import * as agentController from '../controllers/agent.controller.js'
 import * as uploadsController from '../controllers/upload.controller.js'
 import { validateAgentQuery } from '../middlewares/agent-query.middleware.js'
 import { uploadLimiter } from '../middlewares/rate-limit.middleware.js'
+import { upload } from '../middlewares/upload.middleware.js'
 import { agentPaymentMiddleware } from '../middlewares/x402.middleware.js'
-
-const upload = multer()
 
 // x402 priced the request from the size validateAgentQuery checked, so buffer
 // no more than that: one file and no text fields (the SDK sends none). busboy

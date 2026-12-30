@@ -129,7 +129,7 @@ export const DropZone = ({
           >
             <Text>Max {maxFiles} files</Text>
             <Text>•</Text>
-            <Text>Up to {formatFileSize(maxSize)} each</Text>
+            <Text>Up to {formatFileSize(maxSize)} in total</Text>
           </HStack>
         </VStack>
       </VStack>

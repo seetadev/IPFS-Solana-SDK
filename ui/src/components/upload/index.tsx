@@ -17,7 +17,8 @@ interface FileUploadProps {
 export const FileUpload = ({
   onFilesSelected,
   maxFiles = 100,
-  maxSize = 1024 * 1024 * 1024,
+  // the server refuses more than this in one request
+  maxSize = 100 * 1024 * 1024,
   allowDirectories = false,
 }: FileUploadProps) => {
   const [selectedFiles, setSelectedFiles] = useState<Array<FileWithPreview>>([])
@@ -28,13 +29,16 @@ export const FileUpload = ({
     (files: Array<File>) => {
       const newErrors: Array<string> = []
 
+      let totalSize = selectedFiles.reduce((sum, file) => sum + file.size, 0)
+
       const validFiles = files.filter((file) => {
-        if (file.size > maxSize) {
+        if (totalSize + file.size > maxSize) {
           newErrors.push(
-            `${file.name} is too large. Max size is ${maxSize / (1024 * 1024)}MB.`,
+            `${file.name} does not fit. All files together can be at most ${maxSize / (1024 * 1024)}MB.`,
           )
           return false
         }
+        totalSize += file.size
         return true
       })
 
